@@ -427,4 +427,33 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 5)),
   );
+
+  test('a handler that outlives its scope fires into nothing', () async {
+    final opened = Event<void>();
+    final told = Event<String>();
+    final source = counting(opened);
+    final store = Store<int>.accum((ctx) {
+      ctx
+        ..on(source).run((_) => told(ctx, 'queued'))
+        ..on(opened).parallel((_) async* {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          await told(ctx, 'waited').settled;
+        });
+      return 0;
+    });
+    final heard = <String>[];
+    final errors = await uncaught(() async {
+      final root = Scope()..listen(told, heard.add);
+      final fork = root.fork(overrides: {source});
+      // Heard before the store below hears it, so the scope is disposed when
+      // the store's handler is due and hasn't run yet.
+      fork.stream(source).listen((_) => scheduleMicrotask(fork.dispose));
+      fork.fork(overrides: {store});
+      opened(root);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(fork.isDisposed, isTrue);
+    });
+    expect(errors, isEmpty);
+    expect(heard, isEmpty);
+  });
 }

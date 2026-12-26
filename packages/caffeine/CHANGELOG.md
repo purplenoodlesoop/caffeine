@@ -1,3 +1,8 @@
+## 6.0.1
+
+### Fixed
+- An event fired by a handler whose scope has been disposed meanwhile goes nowhere, as its yields already did. It threw `Scope is disposed` as an uncaught error. ([#9](https://github.com/purplenoodlesoop/caffeine/issues/9))
+
 ## 6.0.0 — 2026-12-26
 
 ### Breaking
