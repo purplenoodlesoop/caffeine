@@ -406,6 +406,9 @@ class _StoreAccImpl<T> implements StoreAcc<T> {
 
   @override
   Firing fire<V>(Event<V> event, V value) {
+    // A handler can outlive its scope: Dart lets it run on to its next yield.
+    // What it yields then goes nowhere, and so does what it fires.
+    if (_scope._disposed) return Firing(Future.value());
     _entry.heldBy?.release(_entry);
     return _scope.fire(event, value);
   }
