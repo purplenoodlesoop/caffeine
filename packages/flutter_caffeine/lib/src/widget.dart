@@ -14,11 +14,7 @@ import 'inherited.dart';
 /// When this widget is removed from the tree, the scope is disposed — cleaning
 /// up all bound stores and their streams.
 class Caffeine extends StatefulWidget {
-  const Caffeine({
-    super.key,
-    required this.scopeFactory,
-    required this.child,
-  });
+  const Caffeine({super.key, required this.scopeFactory, required this.child});
 
   /// Called once to create the scope. Receives [BuildContext] so the scope
   /// can be forked from a parent [Caffeine] ancestor if needed.
@@ -28,23 +24,26 @@ class Caffeine extends StatefulWidget {
 
   /// Returns the [Scope] from the nearest [Caffeine] ancestor.
   ///
-  /// Does not register a rebuild dependency on the inherited widget — the
-  /// [BuildContext.state] extension manages its own rebuild subscriptions.
-  static Scope of(BuildContext context) {
-    final inherited =
-        context.getInheritedWidgetOfExactType<CaffeineInherited>();
-    if (inherited == null) {
-      throw FlutterError(
-        'No Caffeine widget found in context.\n'
-        'Make sure a Caffeine widget is an ancestor of the widget that '
-        'calls Caffeine.of().',
-      );
-    }
-    return inherited.scope;
-  }
+  /// Doesn't make the widget depend on anything: only [BuildContext.state] and
+  /// [BuildContext.select] do.
+  static Scope of(BuildContext context) => caffeineElementOf(context).scope;
 
   @override
   State<Caffeine> createState() => _CaffeineState();
+}
+
+/// The element that carries the nearest scope above [context].
+CaffeineElement caffeineElementOf(BuildContext context) {
+  final element = context
+      .getElementForInheritedWidgetOfExactType<CaffeineInherited>();
+  if (element == null) {
+    throw FlutterError(
+      'No Caffeine widget found in context.\n'
+      'Make sure a Caffeine widget is an ancestor of the widget that '
+      'calls Caffeine.of().',
+    );
+  }
+  return element as CaffeineElement;
 }
 
 class _CaffeineState extends State<Caffeine> {

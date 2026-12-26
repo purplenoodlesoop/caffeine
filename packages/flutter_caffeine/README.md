@@ -12,6 +12,7 @@ Flutter bindings for [caffeine](https://pub.dev/packages/caffeine). Attaches rea
   - [Forking a Child Scope](#forking-a-child-scope)
 - [Reading State in Widgets](#reading-state-in-widgets)
   - [context.state() — Subscribe and Rebuild](#contextstate--subscribe-and-rebuild)
+  - [context.select() — One Part of a Store](#contextselect--one-part-of-a-store)
   - [listen: false — One-Time Read](#listen-false--one-time-read)
 - [Firing Events](#firing-events)
 - [Dependency Injection and Testing](#dependency-injection-and-testing)
@@ -22,8 +23,8 @@ Flutter bindings for [caffeine](https://pub.dev/packages/caffeine). Attaches rea
 
 ```yaml
 dependencies:
-  caffeine: ^6.0.0-dev.1
-  flutter_caffeine: ^6.0.0-dev.1
+  caffeine: ^6.0.0
+  flutter_caffeine: ^6.0.0
 ```
 
 ```dart
@@ -66,7 +67,7 @@ Caffeine(
 
 ### Forking a Child Scope
 
-Use `Caffeine.of(context)` inside `scopeFactory` to fork a child scope. Stores bound to the child live only as long as that `Caffeine` widget:
+Use `Caffeine.of(context)` inside `scopeFactory` to fork a child scope. Stores bound to the child live exactly as long as that `Caffeine` widget:
 
 ```dart
 // screenStore is disposed when this widget leaves the tree.
@@ -122,11 +123,28 @@ Widget build(BuildContext context) {
 }
 ```
 
-Subscriptions are established once per store per element and deduplicated across rebuilds. Cleanup happens via a `Finalizer` on the element — when it leaves the tree and is garbage collected, subscriptions cancel automatically. No `dispose` overrides needed.
+Subscriptions are deduplicated across rebuilds. They end when the widget is removed, or when it no longer reads the store. A widget moved to another place with a `GlobalKey` follows the scope it is under. No `dispose` overrides needed.
+
+### context.select() — One Part of a Store
+
+`context.select(store, selector)` rebuilds the widget only when the part the selector picks changes. It fits a store that holds many things by key, where each widget shows one:
+
+```dart
+class Score extends StatelessWidget {
+  const Score(this.player, {super.key});
+  final String player;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text('${context.select(scores, (all) => all[player])}');
+}
+```
+
+Parts are compared with `==`; pass `equals:` to compare them another way. The selector runs on every change of the store, so keep it cheap. For a part that doesn't depend on the widget, declare a store with `store.select(...)` at the top level instead: it is computed once for all its readers.
 
 ### listen: false — One-Time Read
 
-Pass `listen: false` to read a value without subscribing. The widget will not rebuild when the value changes:
+Pass `listen: false` to read a value without subscribing. The widget will not rebuild when the value changes. Do this in `initState` too, where Flutter doesn't allow subscribing yet:
 
 ```dart
 Widget build(BuildContext context) {
@@ -200,7 +218,7 @@ class CounterFeature extends StatelessWidget {
         builder: (context) {
           final count   = context.state(counterStore);
           final doubled = context.state(doubledCounterValue);
-          // doubledCounterValue auto-promotes to live alongside counterStore.
+          // doubledCounterValue is made from this feature's counterStore.
           return Column(/* ... */);
         },
       ),

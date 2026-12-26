@@ -94,13 +94,13 @@ final class Reaction<S, E> {
   const Reaction._(this._register);
 
   final void Function(Stream<Edit<S>> Function(E) handler, Concurrency)
-      _register;
+  _register;
 
   /// The state becomes what [next] returns. Return `ctx.current` to leave it as
   /// it is.
   void set(S Function(E value) next) => _register((value) async* {
-        yield (_) => next(value);
-      }, Concurrency.parallel);
+    yield (_) => next(value);
+  }, Concurrency.parallel);
 
   /// Runs [action], which never changes the state of this store: firing other
   /// events, or calling out.
@@ -108,8 +108,8 @@ final class Reaction<S, E> {
   /// Don't pass an `async` function: nothing waits for it, and nothing stops it
   /// when the scope is disposed. Use [parallel] or one of the others for that.
   void run(void Function(E value) action) => _register((value) async* {
-        action(value);
-      }, Concurrency.parallel);
+    action(value);
+  }, Concurrency.parallel);
 
   /// Every invocation runs concurrently; their edits interleave in the order
   /// they are yielded.
@@ -147,8 +147,7 @@ final class Reaction<S, E> {
 /// Makes a [Reaction] from what registers its handler (used by scope only).
 Reaction<S, E> reactionOf<S, E>(
   void Function(Stream<Edit<S>> Function(E), Concurrency) register,
-) =>
-    Reaction._(register);
+) => Reaction._(register);
 
 /// Context exposed to a [Store.accum] body. Lets the body register handlers
 /// for any [Source] (an [Event] or another [Store]) and observe its own
@@ -268,20 +267,19 @@ extension StoreSelectX<T> on Store<T> {
     R Function(T) selector, {
     String? debugLabel,
     bool Function(R, R)? equals,
-  }) =>
-      Store<R>.derive(
-        (s) => selector(this(s)),
-        debugLabel: debugLabel,
-        equals: equals,
-      );
+  }) => Store<R>.derive(
+    (s) => selector(this(s)),
+    debugLabel: debugLabel,
+    equals: equals,
+  );
 }
 
 // ── Private implementations ───────────────────────────────────────────────────
 
 final class _DerivedStore<T> implements Store<T> {
   _DerivedStore(this.body, {String? debugLabel, this.equals})
-      : _label = debugLabel,
-        _created = debugLabel == null ? creationTrace() : null;
+    : _label = debugLabel,
+      _created = debugLabel == null ? creationTrace() : null;
 
   final String? _label;
   final StackTrace? _created;
@@ -303,8 +301,8 @@ final class _DerivedStore<T> implements Store<T> {
 
 final class _AccumStore<T> implements Store<T> {
   _AccumStore(this.body, {String? debugLabel, this.equals})
-      : _label = debugLabel,
-        _created = debugLabel == null ? creationTrace() : null;
+    : _label = debugLabel,
+      _created = debugLabel == null ? creationTrace() : null;
 
   final String? _label;
   final StackTrace? _created;

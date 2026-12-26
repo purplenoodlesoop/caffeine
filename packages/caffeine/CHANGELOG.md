@@ -1,4 +1,4 @@
-## 6.0.0-dev.1
+## 6.0.0 — 2026-12-26
 
 ### Breaking
 - **`ctx.on(source)` returns a `Reaction`, and its method takes the handler.** `set((e) => state)` for a state that follows from the event, `run((e) { ... })` for side effects only, and `parallel`, `drop`, `restart` or `queue` for `async*` handlers. The `concurrency:` parameter and the `Concurrency` enum are gone.
@@ -7,16 +7,41 @@
 - **`Event<T>` is invariant.** `Event<Object> e = Event<int>()` compiled, and threw when fired with a `String`. `nullableEvent(scope)`, which silently fired `null`, no longer compiles either; use `scope.fire(event, value)`. For events of any type use `Source<Object?>`: `Event` alone now means `Event<dynamic>` only.
 - **`ctx.dispose` is a `Source<void>`.** It could be fired by hand, which ran the cleanup while the scope was alive.
 - **`Store.derive` and `Store.accum` are no longer `const`.** Two `const` stores with the same body were one store. ([#18](https://github.com/purplenoodlesoop/caffeine/issues/18))
+- **An accum store bound to a scope is created with the scope**, not on first read, so it misses no event. Its body now runs inside `Scope(...)` or `fork(...)`, and an error in it comes out there. This holds for root scopes too, where binding a store used to do nothing. ([#7](https://github.com/purplenoodlesoop/caffeine/issues/7))
+- **A derived store follows its reader.** Each scope sees the value made from the dependencies it sees itself; a scope could get a value made from its parent's. A derived store no longer lives in one scope only, but scopes that see the same dependencies still share one computation. ([#5](https://github.com/purplenoodlesoop/caffeine/issues/5))
 - `Scope.debugBoundEvents` is an `Iterable<Source<Object?>>`.
 
 ### Added
 - **Automatic names.** In debug mode on the Dart VM, events and stores are named after the top-level or static variable that holds them. `debugLabel` is still there for another name, or for release and web builds. ([#11](https://github.com/purplenoodlesoop/caffeine/issues/11))
 
 ### Fixed
+- A derived store that reads a store replaced with `overrideWith` no longer throws. ([#4](https://github.com/purplenoodlesoop/caffeine/issues/4))
+- Every sibling fork is notified when a derived store they each have changes, not just one. ([#13](https://github.com/purplenoodlesoop/caffeine/issues/13))
+- A disposed fork is no longer kept in memory by the scope it was forked from. ([#14](https://github.com/purplenoodlesoop/caffeine/issues/14))
+- A derived store that throws no longer costs other stores their notification. The error goes to the zone. ([#15](https://github.com/purplenoodlesoop/caffeine/issues/15))
+- An accum body that throws shows its own error on every read, and leaves no handler behind. Stores that read each other in their bodies get `Cycle detected`, and `ctx.current` read in the body says what is wrong. ([#16](https://github.com/purplenoodlesoop/caffeine/issues/16))
+- A `ctx.dispose` handler that reads another store of its scope gets that store's instance. It got a new one, or the root's.
 - Subscribing to a store through a wider type (`Store<Object?>`), with `stream` or `ctx.on`, no longer throws. ([#17](https://github.com/purplenoodlesoop/caffeine/issues/17))
 
 ### Docs
 - What cancelling a handler does and doesn't stop, and how to stop right after a wait. ([#9](https://github.com/purplenoodlesoop/caffeine/issues/9))
+
+### Migrating from 5
+
+| 5 | 6 |
+|---|---|
+| `ctx.on(e, (v) async* { yield v; })` | `ctx.on(e).set((v) => v)` |
+| `ctx.on(e, (v) async* { log(v); })` | `ctx.on(e).run((v) => log(v))` |
+| `ctx.on(e, (v) async* { ... })` | `ctx.on(e).parallel((v) async* { ... })` |
+| `ctx.on(e, handler, concurrency: Concurrency.drop)` | `ctx.on(e).drop(handler)` |
+| `yield ctx.current + 1;` | `yield (now) => now + 1;` |
+| `yield loaded;` | `yield (_) => loaded;` |
+| `await event(scope);` | `await event(scope).settled;` |
+| `unawaited(event(scope));` | `event(scope);` |
+| `Event<bool>(debugLabel: 'opened')` | `Event<bool>()`, if the variable is called `opened` |
+| `const Store<int>.accum(body)` | `Store<int>.accum(body)` |
+
+The compiler finds all of these except names, which can stay.
 
 ## 5.0.0 — 2026-11-23
 

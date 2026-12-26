@@ -1,9 +1,18 @@
-## 6.0.0-dev.1
+## 6.0.0 — 2026-12-26
 
-Aligned with caffeine 6.0.0-dev.1. See its [CHANGELOG](../caffeine/CHANGELOG.md) for the underlying API changes.
+Aligned with caffeine 6.0.0. See its [CHANGELOG](../caffeine/CHANGELOG.md) for the underlying API changes.
 
 ### Breaking
 - `context.fire` returns a `Firing`: ignore it, or `await context.fire(event, value).settled`.
+- `context.state(store)` can't be used in `initState` any more; pass `listen: false` there.
+
+### Added
+- **`context.select(store, selector)`** rebuilds a widget only when the part it picks changes. ([#10](https://github.com/purplenoodlesoop/caffeine/issues/10))
+
+### Fixed
+- Subscriptions end when the widget is removed. They used to keep it in memory for as long as the scope lived. ([#12](https://github.com/purplenoodlesoop/caffeine/issues/12))
+- A widget moved under another `Caffeine` with a `GlobalKey` follows the new scope. ([#12](https://github.com/purplenoodlesoop/caffeine/issues/12))
+- A widget is no longer rebuilt for a store that its last build didn't read.
 
 ## 5.0.0 — 2026-11-23
 

@@ -4,8 +4,8 @@ A reactive microstore ecosystem for Dart and Flutter.
 
 | Package | Description | Version |
 |---|---|---|
-| [`caffeine`](packages/caffeine) | Pure Dart reactive microstore | `^6.0.0-dev.1` |
-| [`flutter_caffeine`](packages/flutter_caffeine) | Flutter bindings for caffeine | `^6.0.0-dev.1` |
+| [`caffeine`](packages/caffeine) | Pure Dart reactive microstore | `^6.0.0` |
+| [`flutter_caffeine`](packages/flutter_caffeine) | Flutter bindings for caffeine | `^6.0.0` |
 
 ---
 
@@ -43,6 +43,7 @@ Flutter bindings that attach caffeine scopes to the widget tree with zero boiler
 
 - `Caffeine` widget — binds a `Scope` to a subtree, tied to the element's lifetime
 - `context.state(store)` — reads a store and subscribes to automatic rebuilds
+- `context.select(store, selector)` — rebuilds only when the selected part changes
 - `context.fire(event, value)` — dispatches an event through the nearest scope
 
 [Full documentation →](packages/flutter_caffeine/README.md)

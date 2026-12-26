@@ -43,8 +43,8 @@ typedef Inv<T> = T Function(T);
 /// there to hold [T] in place; [Event] fills it in. Not to be named directly.
 final class InvEvent<T, I> implements Source<T>, StoreOverride {
   InvEvent({String? debugLabel})
-      : _label = debugLabel,
-        _created = debugLabel == null ? creationTrace() : null;
+    : _label = debugLabel,
+      _created = debugLabel == null ? creationTrace() : null;
 
   final String? _label;
   final StackTrace? _created;

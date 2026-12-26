@@ -24,7 +24,7 @@ A reactive microstore library for Dart with managed side effects. Caffeine gives
 - [Derived State in Depth](#derived-state-in-depth)
   - [Dependency Tracking](#dependency-tracking)
   - [Update Compression — Diamond Problem](#update-compression--diamond-problem)
-  - [Automatic Scope Promotion](#automatic-scope-promotion)
+  - [Derived Stores and Scopes](#derived-stores-and-scopes)
 - [Scope Lifecycle and Forking](#scope-lifecycle-and-forking)
 - [Event Binding — Global and Semi-Global Events](#event-binding--global-and-semi-global-events)
 
@@ -34,7 +34,7 @@ A reactive microstore library for Dart with managed side effects. Caffeine gives
 
 ```yaml
 dependencies:
-  caffeine: ^6.0.0-dev.1
+  caffeine: ^6.0.0
 ```
 
 ```dart
@@ -179,7 +179,7 @@ final scope = Scope();
 
 | Method | Description |
 |---|---|
-| `scope.read(store)` | Read the current value of a store. Initializes it on first access. |
+| `scope.read(store)` | Read the current value of a store. An unbound store is created on its first read. |
 | `scope.fire(event, value)` | Fire an event. Triggers all registered handlers in scope. Await `.settled` on the result to wait for the new state (see [Awaiting Events](#awaiting-events)). |
 | `scope.stream(store)` | Returns a `Stream<T>` that emits on every value change. |
 | `scope.fork({StoreOverrides overrides})` | Create a child scope (see [Scope Forking](#scope-lifecycle-and-forking)). |
@@ -191,7 +191,7 @@ final scope = Scope();
 
 `StoreOverrides` is `Set<StoreOverride>`. Three things implement `StoreOverride`:
 
-**`Store<T>` directly** — binds the store to this scope. Its instance lives and dies with the scope:
+**`Store<T>` directly** — binds the store to this scope. An accum store is created with the scope and disposed with it:
 
 ```dart
 scope.fork(overrides: {counterStore})
@@ -421,30 +421,35 @@ This "glitch-free" property means no intermediate inconsistent states are ever o
 
 ---
 
-### Automatic Scope Promotion
+### Derived Stores and Scopes
 
-When a derived store is first read, it is automatically placed in the **deepest scope that owns its dependencies** — not necessarily the scope that first reads it. This means all reads of the same derived store share a single instance within the relevant scope subtree:
+A derived store follows its reader: every scope sees the value made from the dependencies it sees itself, bound or replaced ones included, whichever scope reads first:
 
 ```dart
-// counterStore is bound to childScope
-final child = root.fork(overrides: {counterStore});
-
-// doubledCount is automatically placed alongside counterStore in childScope,
-// even if it is first read from a grandchild scope.
 final doubledCount = Store<int>.derive((s) => counterStore(s) * 2);
 
-final grand = child.fork();
-grand.read(doubledCount); // returns the instance in childScope
-child.read(doubledCount); // same instance, cached result
+final child = root.fork(overrides: {counterStore});
+
+root.read(doubledCount);         // from the root's counterStore
+child.read(doubledCount);        // from the child's
+child.fork().read(doubledCount); // the child's too
 ```
+
+Scopes that see the same dependencies share the value, so the body runs once for all of them.
 
 ---
 
 ## Scope Lifecycle and Forking
 
-**Unbound stores** (not in any scope's overrides) are instantiated on the **root scope** and live for the lifetime of the application.
+**Unbound stores** (not in any scope's overrides) live on the **root scope**, from their first read on. Until then they handle no events: an event fired before anything has read the store passes it by.
 
-**Bound stores** (passed in a scope's overrides) are instantiated on that scope and disposed with it.
+**Bound stores** (passed in a scope's overrides) live exactly as long as that scope. An accum store is created right with it, so it misses no event. Bind the stores that have to be there from the start, like those that only have side effects:
+
+```dart
+final root = Scope(overrides: {notifier, transcripts, analytics});
+```
+
+A store given as a replacement (`overrideWith`) is created on its first read.
 
 ```dart
 final root  = Scope();

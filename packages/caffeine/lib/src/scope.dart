@@ -5,37 +5,117 @@ import 'store.dart';
 
 // ── Node entries ──────────────────────────────────────────────────────────────
 
+// A store as one scope sees it. An accum store has one entry, in the scope that
+// owns it. A derived store has one in every scope that reads it, since what its
+// dependencies resolve to depends on the reader; scopes that see the same
+// dependencies share the value (see [refresh]).
 class _NodeEntry<S> {
-  _NodeEntry(this.node, this.ownerScope);
+  _NodeEntry(this.node, this.scope) : home = scope;
 
   final Store<S> node;
-  _ScopeImpl ownerScope;
+  final _ScopeImpl scope;
   S? value;
-  bool valueInitialized = false;
   bool stale = true;
   bool evaluating = false;
-  Set<_NodeEntry> deps = {};
-  Set<_NodeEntry> dependents = {};
+
+  // What the last evaluation read, by the store the body named, which may have
+  // been replaced by another.
+  final Map<Store, _Read> reads = {};
+  final Set<_NodeEntry> dependents = {};
+
+  // The deepest scope that owns something this value was made from. Every scope
+  // from here down to [scope] sees the same value.
+  _ScopeImpl home;
+
   StreamController<S>? controller;
 
   // Last value delivered on [controller]. A flush emits only when the settled
   // value differs from it, so a change that reverts within a batch is silent.
   Object? notified;
 
-  // Recomputes a derived value from its body, re-recording dependencies.
-  void recompute() {
+  // Brings a derived value up to date: takes it over from a scope above that
+  // sees the same dependencies, or else runs the body and leaves the value in
+  // [home] for other scopes to take over.
+  void refresh() {
+    final shared = _shared;
     evaluating = true;
     try {
-      for (final dep in deps) {
-        dep.dependents.remove(this);
+      forgetReads();
+      if (shared != null) {
+        shared.reads.forEach((dep, read) {
+          record(dep, read.entry, listen: read.listen);
+        });
+        value = shared.value as S;
+      } else {
+        value = node.derivedBody(_RecordingDerivedSource(this));
       }
-      deps = {};
-      value = node.derivedBody(_RecordingDerivedSource<S>(ownerScope, node));
-      valueInitialized = true;
+      home = _deepest(reads.values.map((read) => read.entry.home));
       stale = false;
     } finally {
       evaluating = false;
     }
+    if (shared == null && !isBound && home != scope) _leaveAtHome();
+  }
+
+  // Bound to its scope by an override, so it isn't shared with those above.
+  bool get isBound => scope._bound.contains(node);
+
+  _NodeEntry? get _shared {
+    if (isBound) return null;
+    for (var above = scope._parent; above != null; above = above._parent) {
+      final entry = above._entries[node];
+      if (entry != null && !entry.stale && entry.holdsFor(scope)) return entry;
+    }
+    return null;
+  }
+
+  // Whether [reader] would read the very same dependencies. [checked] keeps a
+  // dependency reached by several paths from being checked more than once.
+  bool holdsFor(_ScopeImpl reader, [Set<_NodeEntry>? checked]) {
+    checked ??= {};
+    for (final MapEntry(key: store, value: (:entry, listen: _))
+        in reads.entries) {
+      final effective = reader._resolveEffective(store);
+      if (!identical(effective, entry.node)) return false;
+      final owner = reader._ownerOf(effective);
+      if (owner != null) {
+        if (!identical(owner, entry.scope)) return false;
+      } else if (checked.add(entry)) {
+        if (entry.stale || !entry.holdsFor(reader, checked)) return false;
+      }
+    }
+    return true;
+  }
+
+  void _leaveAtHome() {
+    final above = home._entryOf(node);
+    if (!above.stale || above.evaluating) return;
+    above.forgetReads();
+    reads.forEach((dep, read) {
+      above.record(dep, home._freshEntryOf(dep), listen: read.listen);
+    });
+    above
+      ..value = value
+      ..home = home
+      ..stale = false;
+  }
+
+  _ScopeImpl _deepest(Iterable<_ScopeImpl> scopes) =>
+      scopes.fold(scope._root, (a, b) => b._depth > a._depth ? b : a);
+
+  void record(Store dep, _NodeEntry entry, {required bool listen}) {
+    listen = listen || (reads[dep]?.listen ?? false);
+    reads[dep] = (entry: entry, listen: listen);
+    // Nothing reaches a disposed scope any more, and the scopes above must not
+    // keep it.
+    if (listen && !scope._disposed) entry.dependents.add(this);
+  }
+
+  void forgetReads() {
+    for (final read in reads.values) {
+      read.entry.dependents.remove(this);
+    }
+    reads.clear();
   }
 
   // Marks every transitive derived dependent stale. Called the moment a source
@@ -67,6 +147,8 @@ class _NodeEntry<S> {
     c.add(value as S);
   }
 }
+
+typedef _Read = ({_NodeEntry entry, bool listen});
 
 // One running handler invocation. [done] completes when its stream finishes or
 // it is cancelled (by `restart` or scope dispose), so `fire` can await it.
@@ -180,14 +262,56 @@ class _Moment {
 }
 
 class _AccumEntry<S> extends _NodeEntry<S> {
-  _AccumEntry(super.store, super.ownerScope);
+  _AccumEntry(super.store, super.scope);
 
   // A value yielded during an open moment, not yet visible to other stores.
   S? held;
   bool holding = false;
   _Moment? heldBy;
 
-  S get current => holding ? held as S : value as S;
+  S get current {
+    if (holding) return held as S;
+    if (stale) {
+      throw StateError(
+        'ctx.current read in the body of $node: '
+        'there is no value until the body returns it.',
+      );
+    }
+    return value as S;
+  }
+
+  // Runs the store's body. If it throws, nothing it registered stays.
+  void open() {
+    evaluating = true;
+    try {
+      value = node.accumBody(_StoreAccImpl<S>(scope, this));
+      stale = false;
+    } catch (_) {
+      cancelAll();
+      for (final bound in scope._eventIndex.values) {
+        bound.removeWhere(handlers.contains);
+      }
+      rethrow;
+    } finally {
+      evaluating = false;
+    }
+  }
+
+  // Stops everything this store has running.
+  void cancelAll() {
+    for (final sub in storeSourceSubs) {
+      sub.cancel();
+    }
+    for (final invocation in List.of(invocations)) {
+      invocation.cancel();
+    }
+    for (final handler in handlers) {
+      for (final queued in handler.queue) {
+        queued.done.complete();
+      }
+      handler.queue.clear();
+    }
+  }
 
   void releaseHeld() {
     if (!holding) return;
@@ -204,7 +328,7 @@ class _AccumEntry<S> extends _NodeEntry<S> {
     // Invalidate now rather than at flush: a read in between recomputes
     // derived stores instead of pairing the new value with stale ones.
     invalidateDependents();
-    final root = ownerScope._root;
+    final root = scope._root;
     root._pending.add(this);
     if (!root._flushScheduled) {
       root._flushScheduled = true;
@@ -230,27 +354,18 @@ class _AccumEntry<S> extends _NodeEntry<S> {
 
 // ── Recording DerivedSource ───────────────────────────────────────────────────
 
-class _RecordingDerivedSource<T> implements DerivedSource {
-  _RecordingDerivedSource(this._scope, this._node);
+class _RecordingDerivedSource implements DerivedSource {
+  _RecordingDerivedSource(this._reader);
 
-  final _ScopeImpl _scope;
-  final Store<T> _node;
+  final _NodeEntry _reader;
 
   @override
-  A read<A>(Store<A> dep, {bool listen = true}) {
-    final result = _scope._evaluateTyped(dep);
-
-    if (listen) {
-      // dep may live in a different scope; use its actual entry so propagation
-      // reaches this derived node regardless of scope boundaries.
-      final depOwner = _scope._ownerFor(dep);
-      final depEntry = depOwner._entries[dep]!;
-      final nodeEntry = _scope._entries[_node]!;
-      depEntry.dependents.add(nodeEntry);
-      nodeEntry.deps.add(depEntry);
-    }
-
-    return result;
+  T read<T>(Store<T> node, {bool listen = true}) {
+    final entry = _reader.scope._entryOf(node);
+    // Recorded before it is evaluated: if that throws, a later change of what
+    // it depends on still has to reach the reader.
+    _reader.record(node, entry, listen: listen);
+    return _reader.scope._freshEntryOf(node).value as T;
   }
 }
 
@@ -269,25 +384,25 @@ class _StoreAccImpl<T> implements StoreAcc<T> {
   Source<void> get dispose => _entry.disposeEvent;
 
   @override
-  Reaction<T, E> on<E>(Source<E> source) =>
-      reactionOf((handler, concurrency) {
-        final bound =
-            _Handler<T>(_entry, (value) => handler(value as E), concurrency);
-        _entry.handlers.add(bound);
+  Reaction<T, E> on<E>(Source<E> source) => reactionOf((handler, concurrency) {
+    final bound = _Handler<T>(
+      _entry,
+      (value) => handler(value as E),
+      concurrency,
+    );
+    _entry.handlers.add(bound);
 
-        switch (source) {
-          case final AnyEvent event:
-            _scope._eventIndex
-                .putIfAbsent(event, () => [])
-                .add(bound);
-          case Store<E>():
-            // React to value changes on another store: subscribe to its stream
-            // and dispatch the handler with each new value. The owning scope of
-            // the source store may differ from `_scope`; `stream` resolves it.
-            final sub = _scope.stream(source).listen(bound.dispatch);
-            _entry.storeSourceSubs.add(sub);
-        }
-      });
+    switch (source) {
+      case final AnyEvent event:
+        _scope._eventIndex.putIfAbsent(event, () => []).add(bound);
+      case Store<E>():
+        // React to value changes on another store: subscribe to its stream
+        // and dispatch the handler with each new value. The owning scope of
+        // the source store may differ from `_scope`; `stream` resolves it.
+        final sub = _scope.stream(source).listen(bound.dispatch);
+        _entry.storeSourceSubs.add(sub);
+    }
+  });
 
   @override
   Firing fire<V>(Event<V> event, V value) {
@@ -296,7 +411,7 @@ class _StoreAccImpl<T> implements StoreAcc<T> {
   }
 
   @override
-  V read<V>(Store<V> node) => _scope._evaluateTyped(node);
+  V read<V>(Store<V> node) => _scope._valueOf(node);
 }
 
 // ── Scope interface ───────────────────────────────────────────────────────────
@@ -304,17 +419,23 @@ class _StoreAccImpl<T> implements StoreAcc<T> {
 /// Runtime that owns the reactive graph, dispatches events, and manages
 /// store lifetimes.
 ///
-/// Scopes form a tree. Child scopes are created via [Scope.fork]; a store
-/// bound to a child scope is destroyed when that child is disposed. Stores
-/// that aren't explicitly bound to any scope live at the root.
+/// Scopes form a tree. Child scopes are created via [Scope.fork]. An accum store
+/// bound to a scope lives exactly as long as that scope: it is created with it,
+/// so it misses no event, and disposed with it. One that isn't bound to any
+/// scope lives at the root, from its first read on.
+///
+/// A derived store follows its reader: each scope sees the value made from the
+/// dependencies it sees itself. Scopes that see the same ones share the value.
 abstract interface class Scope implements EventSource, StateSource {
   /// Creates a root scope. Stores or events in [overrides] are bound to this
-  /// scope; substitutions (via [MappingStoreOverride]) are applied to all
-  /// descendants.
-  factory Scope({StoreOverrides overrides}) = _ScopeImpl.root;
+  /// scope, and accum stores among them created right away; substitutions (via
+  /// [MappingStoreOverride]) are applied to all descendants.
+  factory Scope({StoreOverrides overrides = const {}}) =>
+      _ScopeImpl(overrides).._open(overrides);
 
   /// Creates a child scope. Stores or events in [overrides] are bound to the
-  /// child; mappings apply to descendants of the child only.
+  /// child, and accum stores among them created right away; mappings apply to
+  /// the child and its descendants only.
   Scope fork({StoreOverrides overrides});
 
   /// Reads the current value of [node]. Triggers initialization if needed.
@@ -372,12 +493,12 @@ abstract interface class Scope implements EventSource, StateSource {
 // ── _ScopeImpl ────────────────────────────────────────────────────────────────
 
 class _ScopeImpl implements Scope {
-  _ScopeImpl({StoreOverrides overrides = const {}, _ScopeImpl? parent})
-      : _parent = parent {
+  _ScopeImpl(StoreOverrides overrides, [this._parent])
+    : _depth = _parent == null ? 0 : _parent._depth + 1 {
     for (final ref in overrides) {
       if (ref is MappingStoreOverride) {
         ref._apply(_overrides);
-        _bound.add(ref.to); // target store is owned by this scope
+        _bound.add(ref.to); // the replacement is owned by this scope
       } else if (ref is Store) {
         _bound.add(ref);
       } else if (ref is AnyEvent) {
@@ -386,17 +507,23 @@ class _ScopeImpl implements Scope {
     }
   }
 
-  _ScopeImpl.root({StoreOverrides overrides = const {}}) : _parent = null {
-    for (final ref in overrides) {
-      if (ref is MappingStoreOverride) {
-        ref._apply(_overrides);
-      } else if (ref is AnyEvent) {
-        _boundEvents.add(ref);
+  // Creates the accum stores bound to this scope, so that no event sent while
+  // it lives is missed. Replacements wait for their first read, unless the
+  // store they replace is bound here too.
+  void _open(StoreOverrides overrides) {
+    try {
+      for (final store in overrides.whereType<Store>()) {
+        _entryOf(store);
       }
+    } catch (_) {
+      dispose();
+      rethrow;
     }
   }
 
   final _ScopeImpl? _parent;
+  final int _depth;
+  late final _ScopeImpl _root = _parent?._root ?? this;
   final Map<Store, Store> _overrides = {};
   final Set<Store> _bound = {};
   final Set<AnyEvent> _boundEvents = {};
@@ -413,7 +540,8 @@ class _ScopeImpl implements Scope {
   Iterable<Store> get debugBoundStores => List.unmodifiable(_bound);
 
   @override
-  Iterable<Source<Object?>> get debugBoundEvents => List.unmodifiable(_boundEvents);
+  Iterable<Source<Object?>> get debugBoundEvents =>
+      List.unmodifiable(_boundEvents);
 
   @override
   Iterable<Scope> get debugChildren => List.unmodifiable(_children);
@@ -442,143 +570,74 @@ class _ScopeImpl implements Scope {
     return (override ?? store) as Store<T>;
   }
 
-  _ScopeImpl? _findOwner(Store store) {
-    if (_bound.contains(store)) return this;
-    return _parent?._findOwner(store);
-  }
-
-  // Walks ancestors to find a derived store that was already evaluated and
-  // possibly promoted to an ancestor scope.
-  _ScopeImpl? _findExistingEntry(Store store) {
-    if (_entries.containsKey(store)) return this;
-    return _parent?._findExistingEntry(store);
-  }
-
-  bool _isAncestorOrEqual(_ScopeImpl potentialAncestor) {
-    _ScopeImpl? cursor = this;
-    while (cursor != null) {
-      if (cursor == potentialAncestor) return true;
-      cursor = cursor._parent;
+  // The scope whose instance of [store] this scope sees, or null for an unbound
+  // derived store, which every reader evaluates for itself.
+  _ScopeImpl? _ownerOf(Store store) {
+    for (_ScopeImpl? scope = this; scope != null; scope = scope._parent) {
+      if (scope._bound.contains(store)) return scope;
     }
-    return false;
+    return store.isAccum ? _root : null;
   }
 
-  _ScopeImpl get _root {
-    _ScopeImpl s = this;
-    while (s._parent != null) {
-      s = s._parent;
-    }
-    return s;
-  }
-
-  // Accum stores always go to root when unbound. Derived stores are promoted
-  // to the deepest dep-owner scope that is an ancestor of this scope.
-  _ScopeImpl _ownerFor(Store store) {
-    final found = _findOwner(store);
-    if (found != null) return found;
-    if (!store.isDerived) return _root;
-    final existing = _findExistingEntry(store);
+  // What [store] resolves to when read from here. Created if it isn't there
+  // yet, but a derived one is not evaluated.
+  _NodeEntry _entryOf(Store store) {
+    final effective = _resolveEffective(store);
+    final scope = _ownerOf(effective) ?? this;
+    final existing = scope._entries[effective];
     if (existing != null) return existing;
-    return this;
+    effective.callTyped(<S>(Store<S> typed) => scope._create(typed));
+    return scope._entries[effective]!;
   }
 
-  void _promoteIfNeeded(Store store, _NodeEntry entry) {
-    if (entry.deps.isEmpty) {
-      if (this != _root) {
-        _entries.remove(store);
-        _root._entries[store] = entry;
-        entry.ownerScope = _root;
-      }
+  void _create<S>(Store<S> store) {
+    if (store.isDerived) {
+      _entries[store] = _NodeEntry<S>(store, this);
       return;
     }
-
-    _ScopeImpl? best;
-    int bestDepth = -1;
-
-    for (final dep in entry.deps) {
-      final candidate = dep.ownerScope;
-      if (!_isAncestorOrEqual(candidate)) continue;
-      int depth = 0;
-      _ScopeImpl? c = candidate;
-      while (c != null) {
-        depth++;
-        c = c._parent;
-      }
-      if (depth > bestDepth) {
-        bestDepth = depth;
-        best = candidate;
-      }
-    }
-
-    if (best == null || best == this) return;
-
-    _entries.remove(store);
-    best._entries[store] = entry;
-    entry.ownerScope = best;
-  }
-
-  void _ensureIn(_ScopeImpl owner, Store effective) {
-    if (!owner._entries.containsKey(effective)) {
-      effective.callTyped(<S>(Store<S> typed) => owner._initStore(typed));
-    }
-  }
-
-  void _initStore<S>(Store<S> store) {
-    if (store.isAccum) {
-      final entry = _AccumEntry<S>(store, this);
-      _entries[store] = entry;
-
-      final ctx = _StoreAccImpl<S>(this, entry);
-      final initialValue = store.accumBody(ctx);
-      entry.value = initialValue;
-      entry.valueInitialized = true;
-      entry.stale = false;
-    } else {
-      _entries[store] = _NodeEntry<S>(store, this);
+    final entry = _AccumEntry<S>(store, this);
+    // There while its body runs, so that a cycle is found.
+    _entries[store] = entry;
+    try {
+      entry.open();
+    } catch (_) {
+      _entries.remove(store);
+      rethrow;
     }
   }
 
   // ── Evaluation ────────────────────────────────────────────────────────────
 
-  T _evaluateTyped<T>(Store<T> node) {
-    final effective = _resolveEffective(node);
-    final owner = _ownerFor(effective);
-    _ensureIn(owner, effective);
-    final entry = owner._entries[effective]!;
-
+  _NodeEntry _freshEntryOf(Store store) {
+    final entry = _entryOf(store);
     if (entry.evaluating) {
       throw StateError(
-        'Cycle detected: $effective depends on itself (directly or transitively).',
+        'Cycle detected: ${entry.node} depends on itself '
+        '(directly or transitively).',
       );
     }
-
-    if (!entry.stale) return entry.value as T;
-
-    entry.recompute();
-
-    if (owner == this) owner._promoteIfNeeded(effective, entry);
-    return entry.value as T;
+    if (entry.stale) entry.refresh();
+    return entry;
   }
+
+  T _valueOf<T>(Store<T> store) => _freshEntryOf(store).value as T;
 
   // ── Propagation ───────────────────────────────────────────────────────────
 
-  List<_NodeEntry> _topoSort(Set<_NodeEntry> roots) {
+  // Every derived entry downstream of [roots], dependencies first. By entry, not
+  // by store: sibling scopes have an entry each for the same one.
+  Iterable<_NodeEntry> _topoSort(Set<_NodeEntry> roots) {
     final result = <_NodeEntry>[];
-    final visited = <Store>{};
+    final visited = <_NodeEntry>{};
 
     void visit(_NodeEntry entry) {
-      if (visited.contains(entry.node) || entry.node.isAccum) return;
-      visited.add(entry.node);
-      for (final dependent in entry.dependents) {
-        visit(dependent);
-      }
+      if (!visited.add(entry)) return;
+      entry.dependents.forEach(visit);
       result.add(entry);
     }
 
-    for (final r in roots) {
-      visit(r);
-    }
-    return result.reversed.toList();
+    roots.forEach(visit);
+    return result.reversed;
   }
 
   // ── Public API ────────────────────────────────────────────────────────────
@@ -586,7 +645,7 @@ class _ScopeImpl implements Scope {
   @override
   T read<T>(Store<T> node) {
     _checkNotDisposed();
-    return _evaluateTyped(node);
+    return _valueOf(node);
   }
 
   _ScopeImpl? _findEventOwner(AnyEvent event) {
@@ -667,12 +726,17 @@ class _ScopeImpl implements Scope {
     final sources = List.of(_pending);
     _pending.clear();
     for (final source in sources) {
-      if (source.ownerScope._disposed) continue;
+      if (source.scope._disposed) continue;
       source.notify();
       for (final entry in _topoSort(source.dependents)) {
-        if (entry.controller == null || entry.ownerScope._disposed) continue;
-        if (entry.stale) entry.recompute();
-        entry.notify();
+        if (entry.controller == null || entry.scope._disposed) continue;
+        // One store that throws must not cost the others their notification.
+        try {
+          if (entry.stale) entry.refresh();
+          entry.notify();
+        } catch (error, trace) {
+          Zone.current.handleUncaughtError(error, trace);
+        }
       }
     }
   }
@@ -680,21 +744,17 @@ class _ScopeImpl implements Scope {
   @override
   Stream<T> stream<T>(Store<T> node) {
     _checkNotDisposed();
-    // Force evaluation so derived stores set up their dependency edges —
-    // without this, subscribers receive no events because nothing propagates
-    // until the store is first read.
-    _evaluateTyped(node);
-    final effective = _resolveEffective(node);
-    final owner = _ownerFor(effective);
-    return owner._entries[effective]!.stream as Stream<T>;
+    // Evaluated first, so that a derived store has recorded its dependencies:
+    // without them no change would reach it.
+    return _freshEntryOf(node).stream as Stream<T>;
   }
 
   @override
   Scope fork({StoreOverrides overrides = const {}}) {
     _checkNotDisposed();
-    final child = _ScopeImpl(overrides: overrides, parent: this);
+    final child = _ScopeImpl(overrides, this);
     _children.add(child);
-    return child;
+    return child.._open(overrides);
   }
 
   @override
@@ -718,31 +778,17 @@ class _ScopeImpl implements Scope {
     }
     _disposed = true;
     for (final entry in _entries.values) {
-      if (entry is _AccumEntry) {
-        for (final sub in entry.storeSourceSubs) {
-          sub.cancel();
-        }
-        for (final invocation in entry.invocations) {
-          invocation.cancel();
-        }
-        for (final handler in entry.handlers) {
-          for (final queued in handler.queue) {
-            queued.done.complete();
-          }
-          handler.queue.clear();
-        }
-      }
+      if (entry is _AccumEntry) entry.cancelAll();
+      entry.forgetReads(); // or the scopes above would keep this one
       entry.controller?.close();
     }
     for (final controller in _eventListenerControllers.values) {
       controller.close();
     }
-    _entries.clear();
+    // What the scope resolves stays: cleanup handlers run after this, and what
+    // they read has to be the instances they used, not new ones of the root.
     _eventIndex.clear();
     _eventListenerControllers.clear();
-    _bound.clear();
-    _overrides.clear();
-    _boundEvents.clear();
     _pending.clear();
     _children.clear();
   }
