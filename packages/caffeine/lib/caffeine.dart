@@ -10,14 +10,16 @@ export 'src/scope.dart' show Scope;
 export 'src/store.dart'
     show
         AccumStoreBody,
-        Concurrency,
         DerivedSource,
         DerivedStoreBody,
+        Edit,
         Event,
         EventSource,
         EventSourceX,
         EventVoidX,
+        Firing,
         MappingStoreOverride,
+        Reaction,
         Source,
         StateSource,
         Store,

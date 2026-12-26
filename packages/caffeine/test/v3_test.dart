@@ -38,9 +38,7 @@ void main() {
     test('handler runs when scope is disposed', () async {
       var disposeCount = 0;
       final store = Store<int>.accum((ctx) {
-        ctx.on(ctx.dispose, (_) async* {
-          disposeCount++;
-        });
+        ctx.on(ctx.dispose).run((_) => disposeCount++);
         return 0;
       });
       final scope = Scope();
@@ -54,15 +52,9 @@ void main() {
     test('multiple dispose handlers all run', () async {
       final ran = <int>{};
       final store = Store<int>.accum((ctx) {
-        ctx.on(ctx.dispose, (_) async* {
-          ran.add(1);
-        });
-        ctx.on(ctx.dispose, (_) async* {
-          ran.add(2);
-        });
-        ctx.on(ctx.dispose, (_) async* {
-          ran.add(3);
-        });
+        ctx.on(ctx.dispose).run((_) => ran.add(1));
+        ctx.on(ctx.dispose).run((_) => ran.add(2));
+        ctx.on(ctx.dispose).run((_) => ran.add(3));
         return 0;
       });
       final scope = Scope();
@@ -75,15 +67,11 @@ void main() {
     test('per-store dispose events do not cross-fire', () async {
       final calls = <String>[];
       final a = Store<int>.accum((ctx) {
-        ctx.on(ctx.dispose, (_) async* {
-          calls.add('a');
-        });
+        ctx.on(ctx.dispose).run((_) => calls.add('a'));
         return 0;
       });
       final b = Store<int>.accum((ctx) {
-        ctx.on(ctx.dispose, (_) async* {
-          calls.add('b');
-        });
+        ctx.on(ctx.dispose).run((_) => calls.add('b'));
         return 0;
       });
       final scope = Scope();
@@ -103,13 +91,11 @@ void main() {
       final scope = Scope();
       final hits = <int>[];
       final store = Store<int>.accum((ctx) {
-        ctx.on(inc, (_) async* {
+        ctx.on(inc).parallel((_) async* {
           hits.add(1);
-          yield ctx.current + 1;
+          yield (now) => now + 1;
         });
-        ctx.on(inc, (_) async* {
-          hits.add(2);
-        });
+        ctx.on(inc).run((_) => hits.add(2));
         return 0;
       });
       scope.read(store);
@@ -126,17 +112,15 @@ void main() {
     test('on(otherStore) fires the handler on each new value', () async {
       final inc = Event<void>();
       final source = Store<int>.accum((ctx) {
-        ctx.on(inc, (_) async* {
-          yield ctx.current + 1;
-        });
+        ctx.on(inc).set((_) => ctx.current + 1);
         return 0;
       });
 
       final mirrorEvents = <int>[];
       final mirror = Store<int>.accum((ctx) {
-        ctx.on(source, (v) async* {
+        ctx.on(source).parallel((v) async* {
           mirrorEvents.add(v);
-          yield v;
+          yield (_) => v;
         });
         return -1;
       });
@@ -253,7 +237,7 @@ void main() {
     test('derived store with custom equals skips emit when equal', () async {
       final inc = Event<void>();
       final src = Store<List<int>>.accum((ctx) {
-        ctx.on(inc, (_) async* { yield [...ctx.current, ctx.current.length]; });
+        ctx.on(inc).set((_) => [...ctx.current, ctx.current.length]);
         return <int>[];
       });
       // length-based equality on the derived view
@@ -279,7 +263,7 @@ void main() {
       final setList = Event<List<int>>();
       final store = Store<List<int>>.accum(
         (ctx) {
-          ctx.on(setList, (v) async* { yield v; });
+          ctx.on(setList).set((v) => v);
           return <int>[];
         },
         equals: (a, b) => a.length == b.length,
@@ -374,9 +358,7 @@ void main() {
     test('select projects a slice', () async {
       final inc = Event<void>();
       final user = Store<({String name, int age})>.accum((ctx) {
-        ctx.on(inc, (_) async* {
-          yield (name: ctx.current.name, age: ctx.current.age + 1);
-        });
+        ctx.on(inc).set((_) => (name: ctx.current.name, age: ctx.current.age + 1));
         return (name: 'Alice', age: 30);
       });
       final age = user.select((u) => u.age);
@@ -395,9 +377,9 @@ void main() {
     test('parallel (default) interleaves invocations', () async {
       final go = Event<int>();
       final store = Store<List<int>>.accum((ctx) {
-        ctx.on(go, (v) async* {
+        ctx.on(go).parallel((v) async* {
           await Future.delayed(Duration(milliseconds: 20 - v * 10));
-          yield [...ctx.current, v];
+          yield (now) => [...now, v];
         });
         return <int>[];
       });
@@ -416,14 +398,11 @@ void main() {
       var calls = 0;
       final store = Store<int>.accum((ctx) {
         ctx.on(
-          go,
-          (v) async* {
+          go).drop((v) async* {
             calls++;
             await Future.delayed(const Duration(milliseconds: 20));
-            yield v;
-          },
-          concurrency: Concurrency.drop,
-        );
+            yield (_) => v;
+          });
         return 0;
       });
       final scope = Scope();
@@ -441,13 +420,10 @@ void main() {
       final go = Event<int>();
       final store = Store<int>.accum((ctx) {
         ctx.on(
-          go,
-          (v) async* {
+          go).restart((v) async* {
             await Future.delayed(const Duration(milliseconds: 20));
-            yield v;
-          },
-          concurrency: Concurrency.restart,
-        );
+            yield (_) => v;
+          });
         return 0;
       });
       final scope = Scope();
@@ -471,14 +447,11 @@ void main() {
       final yields = <int>[];
       final store = Store<int>.accum((ctx) {
         ctx.on(
-          go,
-          (v) async* {
+          go).queue((v) async* {
             await Future.delayed(const Duration(milliseconds: 10));
             yields.add(v);
-            yield v;
-          },
-          concurrency: Concurrency.queue,
-        );
+            yield (_) => v;
+          });
         return 0;
       });
       final scope = Scope();

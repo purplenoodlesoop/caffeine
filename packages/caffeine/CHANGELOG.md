@@ -1,3 +1,23 @@
+## 6.0.0-dev.1
+
+### Breaking
+- **`ctx.on(source)` returns a `Reaction`, and its method takes the handler.** `set((e) => state)` for a state that follows from the event, `run((e) { ... })` for side effects only, and `parallel`, `drop`, `restart` or `queue` for `async*` handlers. The `concurrency:` parameter and the `Concurrency` enum are gone.
+- **`async*` handlers yield edits instead of states.** `yield (now) => {...now, id: page};` gets the state as it is when the change is applied, so a change made during an `await` is no longer overwritten. An `await` inside an edit doesn't compile. ([#6](https://github.com/purplenoodlesoop/caffeine/issues/6))
+- **`fire` returns a `Firing`, not a `Future`.** Ignore it freely; to wait, `await event(scope).settled`. `unawaited(...)` around a fire goes away, and an `await` without `.settled` is a compile error. On a disposed scope `fire` now throws at once, not through the future. ([#8](https://github.com/purplenoodlesoop/caffeine/issues/8))
+- **`Event<T>` is invariant.** `Event<Object> e = Event<int>()` compiled, and threw when fired with a `String`. `nullableEvent(scope)`, which silently fired `null`, no longer compiles either; use `scope.fire(event, value)`. For events of any type use `Source<Object?>`: `Event` alone now means `Event<dynamic>` only.
+- **`ctx.dispose` is a `Source<void>`.** It could be fired by hand, which ran the cleanup while the scope was alive.
+- **`Store.derive` and `Store.accum` are no longer `const`.** Two `const` stores with the same body were one store. ([#18](https://github.com/purplenoodlesoop/caffeine/issues/18))
+- `Scope.debugBoundEvents` is an `Iterable<Source<Object?>>`.
+
+### Added
+- **Automatic names.** In debug mode on the Dart VM, events and stores are named after the top-level or static variable that holds them. `debugLabel` is still there for another name, or for release and web builds. ([#11](https://github.com/purplenoodlesoop/caffeine/issues/11))
+
+### Fixed
+- Subscribing to a store through a wider type (`Store<Object?>`), with `stream` or `ctx.on`, no longer throws. ([#17](https://github.com/purplenoodlesoop/caffeine/issues/17))
+
+### Docs
+- What cancelling a handler does and doesn't stop, and how to stop right after a wait. ([#9](https://github.com/purplenoodlesoop/caffeine/issues/9))
+
 ## 5.0.0 — 2026-11-23
 
 ### Breaking

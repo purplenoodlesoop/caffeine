@@ -1,6 +1,6 @@
 # caffeine
 
-A reactive microstore library for Dart with managed side effects. Caffeine gives you predictable, composable state machines where every state transition is driven by a typed event, every side effect is an explicit async stream, and reactivity propagates automatically through derived values — with no hidden mutations and no boilerplate.
+A reactive microstore library for Dart with managed side effects. Caffeine gives you predictable, composable state machines where every state transition is driven by a typed event, every side effect sits in an explicit handler, and reactivity propagates automatically through derived values — with no hidden mutations and no boilerplate.
 
 ---
 
@@ -34,7 +34,7 @@ A reactive microstore library for Dart with managed side effects. Caffeine gives
 
 ```yaml
 dependencies:
-  caffeine: ^5.0.0
+  caffeine: ^6.0.0-dev.1
 ```
 
 ```dart
@@ -52,8 +52,9 @@ final increment = Event<void>();
 final decrement = Event<void>();
 
 final counterStore = Store<int>.accum((ctx) {
-  ctx.on(increment, (_) async* { yield ctx.current + 1; });
-  ctx.on(decrement, (_) async* { yield ctx.current - 1; });
+  ctx
+    ..on(increment).set((_) => ctx.current + 1)
+    ..on(decrement).set((_) => ctx.current - 1);
   return 0;
 });
 
@@ -70,7 +71,7 @@ final scope = Scope();
 print(scope.read(counterStore));  // 0
 print(scope.read(doubledCount));  // 0
 
-await increment(scope);  // completes once the new state has settled
+await increment(scope).settled;  // once the new state has settled
 
 print(scope.read(counterStore));  // 1
 print(scope.read(doubledCount));  // 2
@@ -92,6 +93,10 @@ final setName    = Event<String>();
 final loadUser   = Event<int>();    // carries a user ID
 ```
 
+Declare events and stores with `final`. In debug mode on the Dart VM they are named after their top-level or static variable in errors and `toString`; pass `debugLabel` for another name, or for one that is there in release and web builds too.
+
+An event is invariant: an `Event<int>` is not an `Event<Object>`, which could be fired with a `String`. It is still a `Source<Object>`, since reacting to it is safe. Expose an event as a `Source<T>` to let others react to it but not fire it.
+
 `Event<T>` also implements `StoreOverride`, meaning events can be placed in scope `overrides` to control their routing. See [Event Binding](#event-binding--global-and-semi-global-events).
 
 The `EventSourceX` extension makes every `Event<T>` callable as a shorthand for `scope.fire(event, value)`:
@@ -101,7 +106,7 @@ increment(scope);         // preferred — same as scope.fire(increment, null)
 setName(scope, 'Alice');  // preferred — same as scope.fire(setName, 'Alice')
 ```
 
-Events with a nullable payload (`Event<String?>`) have no two-argument shorthand — fire them explicitly with `scope.fire(event, value)`. Dart treats `void` and `Object?` as the same type when picking an extension, so a nullable-payload shorthand would make every `Event<void>` call ambiguous. The flip side: `nullableEvent(scope)` resolves to the void shorthand and fires `null`, so prefer the explicit form whenever `null` is a meaningful value.
+Events with a nullable payload (`Event<String?>`) have no shorthand — fire them with `scope.fire(event, value)`. Dart treats `void` and `Object?` as the same type when picking an extension, so a nullable-payload shorthand would make every `Event<void>` call ambiguous.
 
 ---
 
@@ -111,20 +116,22 @@ Events with a nullable payload (`Event<String?>`) have no two-argument shorthand
 
 ```dart
 final counterStore = Store<int>.accum((ctx) {
-  ctx.on(increment, (_) async* { yield ctx.current + 1; });
-  ctx.on(decrement, (_) async* { yield ctx.current - 1; });
-  ctx.on(reset, (_) async* { yield 0; });
+  ctx
+    ..on(increment).set((_) => ctx.current + 1)
+    ..on(decrement).set((_) => ctx.current - 1)
+    ..on(reset).set((_) => 0);
   return 0;  // initial state
 });
 ```
 
-The `ctx` parameter is a `StoreAcc<T>` with four capabilities:
+The `ctx` parameter is a `StoreAcc<T>` with five capabilities:
 
 | Member | Description |
 |---|---|
 | `T get current` | Current state value. |
-| `void on<E>(Event<E>, Stream<T> Function(E))` | Register an event handler. The handler is an `async*` generator that yields new states and/or fires further events. |
-| `void fire<V>(Event<V>, V)` | Fire an event on any store from within a handler. |
+| `Reaction<T, E> on<E>(Source<E>)` | React to an event, or to changes of another store. The `Reaction` takes the handler: see [Handling Events](#handling-events). |
+| `Source<void> get dispose` | Emits once, when the scope that owns the store is disposed. |
+| `Firing fire<V>(Event<V>, V)` | Fire an event on any store from within a handler. |
 | `V read<V>(Store<V>)` | Read another store's current value. |
 
 ---
@@ -173,7 +180,7 @@ final scope = Scope();
 | Method | Description |
 |---|---|
 | `scope.read(store)` | Read the current value of a store. Initializes it on first access. |
-| `scope.fire(event, value)` | Fire an event. Triggers all registered handlers in scope. Returns a `Future` that completes once the state has settled (see [Awaiting Events](#awaiting-events)). |
+| `scope.fire(event, value)` | Fire an event. Triggers all registered handlers in scope. Await `.settled` on the result to wait for the new state (see [Awaiting Events](#awaiting-events)). |
 | `scope.stream(store)` | Returns a `Stream<T>` that emits on every value change. |
 | `scope.fork({StoreOverrides overrides})` | Create a child scope (see [Scope Forking](#scope-lifecycle-and-forking)). |
 | `scope.dispose()` | Dispose the scope and all its children. |
@@ -210,37 +217,66 @@ Scope(overrides: {globalSaveEvent})
 
 ### Handling Events
 
-Event handlers are registered via `ctx.on`. The second argument is a function `(E value) async* { ... }` that yields new states:
+`ctx.on(source)` returns a `Reaction`, and its method says what kind of handler follows:
+
+| Method | Handler | For |
+|---|---|---|
+| `set` | `(e) => newState` | the state follows from the event |
+| `run` | `(e) { ... }` | side effects only; never changes the state |
+| `parallel` | `(e) async* { ... }` | async work; invocations run at the same time |
+| `drop` | `(e) async* { ... }` | ignore emissions while one is running |
+| `restart` | `(e) async* { ... }` | only the latest counts |
+| `queue` | `(e) async* { ... }` | one after another, in order |
 
 ```dart
 final counterStore = Store<int>.accum((ctx) {
-  ctx.on(setValue, (newValue) async* {
-    yield newValue;  // replace state entirely
-  });
-  ctx.on(increment, (_) async* {
-    yield ctx.current + 1;  // derive from current state
-  });
+  ctx
+    ..on(setValue).set((newValue) => newValue)
+    ..on(increment).set((_) => ctx.current + 1)
+    ..on(logged).run((message) => print('[LOG] $message'));
   return 0;
 });
 ```
 
-A handler can yield multiple states — each yield is a separate state transition:
+`async*` handlers yield **edits**: functions from the state as it is now to the next one. Each yield is a separate state transition:
 
 ```dart
-ctx.on(loadUser, (id) async* {
-  yield const UserState.loading();
+ctx.on(loadUser).restart((id) async* {
+  yield (_) => const UserState.loading();
   final user = await userRepository.get(id);
-  yield UserState.loaded(user);
+  yield (_) => UserState.loaded(user);
 });
 ```
 
-Yielding nothing is fine — the handler runs for side effects only:
+An edit gets the state at the moment it is applied, and can't `await`. So a change made while a handler was waiting is never overwritten:
 
 ```dart
-ctx.on(logEvent, (message) async* {
-  print('[LOG] $message');
-  // no yield — state unchanged
+ctx.on(loaded).parallel((id) async* {
+  final page = await fetch(id);
+  yield (now) => {...now, id: page};           // keeps pages loaded meanwhile
+  // yield (now) => {...now, id: await fetch(id)}; doesn't compile
 });
+```
+
+Use `now` in an edit, not a `ctx.current` read before an `await`: that one is as old as the wait.
+
+`restart` and disposing the scope cancel a handler, but Dart ends an `async*` function only at its next `yield`; what comes before still runs. To stop right after a wait, yield there:
+
+```dart
+ctx.on(searched).restart((query) async* {
+  await Future<void>.delayed(const Duration(milliseconds: 300));
+  yield (now) => now;  // a replaced search ends here
+  final found = await search(query);
+  yield (_) => found;
+});
+```
+
+To react to several sources alike, loop over them:
+
+```dart
+for (final source in <Source<Object?>>[reading, windowFocused, workspace]) {
+  ctx.on(source).run((_) => look());
+}
 ```
 
 ---
@@ -251,11 +287,11 @@ Use the event shorthand to dispatch events to other stores from within a handler
 
 ```dart
 final authStore = Store<AuthState>.accum((ctx) {
-  ctx.on(signIn, (credentials) async* {
-    yield const AuthState.loading();
+  ctx.on(signIn).drop((credentials) async* {
+    yield (_) => const AuthState.loading();
     final token = await authService.signIn(credentials);
     analyticsEvent(ctx, 'user_signed_in');
-    yield AuthState.authenticated(token);
+    yield (_) => AuthState.authenticated(token);
   });
   return const AuthState.unauthenticated();
 });
@@ -269,9 +305,9 @@ Fire events during store initialization to trigger startup work:
 
 ```dart
 final configStore = Store<Config>.accum((ctx) {
-  ctx.on(loadConfig, (_) async* {
+  ctx.on(loadConfig).drop((_) async* {
     final config = await configService.load();
-    yield config;
+    yield (_) => config;
   });
 
   loadConfig(ctx);  // fires immediately on init
@@ -286,15 +322,15 @@ final configStore = Store<Config>.accum((ctx) {
 Handlers are `async*` generators — `await` is supported anywhere between yields:
 
 ```dart
-ctx.on(submit, (_) async* {
-  yield state.copyWith(submitting: true);
+ctx.on(submit).drop((_) async* {
+  yield (now) => now.copyWith(submitting: true);
 
   try {
-    final result = await api.submit(state.data);
+    final result = await api.submit(ctx.current.data);
     showSnackbar(ctx, 'Saved!');
-    yield state.copyWith(submitting: false, saved: true, result: result);
+    yield (now) => now.copyWith(submitting: false, saved: true, result: result);
   } catch (e) {
-    yield state.copyWith(submitting: false, error: e.toString());
+    yield (now) => now.copyWith(submitting: false, error: e.toString());
   }
 });
 ```
@@ -309,43 +345,41 @@ An event is one moment. Every store that handles it sees the other stores as the
 final closed = Event<String>();
 
 final tabs = Store<List<String>>.accum((ctx) {
-  ctx.on(closed, (id) async* {
-    yield [...ctx.current.where((t) => t != id)];
-  });
+  ctx.on(closed).set((id) => [...ctx.current.where((t) => t != id)]);
   return ['a', 'b'];
 });
 
 final archive = Store<List<String>>.accum((ctx) {
-  ctx.on(closed, (id) async* {
+  ctx.on(closed).set((id) {
     final before = ctx.read(tabs); // ['a', 'b'], always
-    yield [...ctx.current, id];
+    return [...ctx.current, id];
   });
   return [];
 });
 ```
 
-The first yields of the handlers one `fire` starts are held until all of them have started, then applied together. A store sees its own yields at once through `ctx.current`. A handler that fires an event of its own applies its change first, so the handlers of that event see it. After a handler's first `await` it sees the live state, the event included.
+The first changes of the handlers one `fire` starts are held until all of them have started, then applied together. A store sees its own changes at once through `ctx.current`. A handler that fires an event of its own applies its change first, so the handlers of that event see it. After a handler's first `await` it sees the live state, the event included.
 
 ---
 
 ### Awaiting Events
 
-Handlers are `async*` generators, and Dart delivers their `yield`s asynchronously — so right after `fire` returns, state has not changed yet. `fire` (and the `event(scope)` shorthand) returns a `Future<void>` that completes once every handler invocation it started has finished and the resulting states have propagated to derived stores and streams:
+Handlers apply their changes asynchronously — so right after `fire` returns, state has not changed yet. `fire` (and the `event(scope)` shorthand) returns a `Firing`, whose `settled` is a `Future<void>` that completes once every handler invocation it started has finished and the resulting states have propagated to derived stores and streams:
 
 ```dart
 increment(scope);
 scope.read(counterStore);   // still the old value
 
-await increment(scope);
+await increment(scope).settled;
 scope.read(counterStore);   // updated; streams have already emitted
 ```
 
-- A handler dropped by `Concurrency.drop`, or cancelled by `restart` or by disposing the scope, counts as finished.
-- A follow-up event fired from inside a handler is included only if the handler awaits it: `await saved(ctx, id);`.
+- A handler dropped by `drop`, or cancelled by `restart` or by disposing the scope, counts as finished.
+- A follow-up event fired from inside a handler is included only if the handler awaits it: `await saved(ctx, id).settled;`.
 - Handler errors are reported to the zone, not through this future.
 - Before the future completes, reads are still consistent: a derived store is invalidated the moment one of its sources changes, so it never pairs a new source value with an old derived one.
 
-Fire-and-forget is fine — the future never needs to be awaited.
+Fire-and-forget is the default: a `Firing` isn't a `Future`, so no lint asks for `await` or `unawaited`, and awaiting it without `.settled` is a compile error.
 
 ---
 
@@ -417,7 +451,7 @@ final root  = Scope();
 final child = root.fork(overrides: {counterStore});
 
 // counterStore lives in child, not root.
-await increment(child);
+await increment(child).settled;
 
 child.dispose(); // counterStore is disposed here; root is unaffected.
 ```

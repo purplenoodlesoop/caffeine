@@ -22,8 +22,8 @@ Flutter bindings for [caffeine](https://pub.dev/packages/caffeine). Attaches rea
 
 ```yaml
 dependencies:
-  caffeine: ^5.0.0
-  flutter_caffeine: ^5.0.0
+  caffeine: ^6.0.0-dev.1
+  flutter_caffeine: ^6.0.0-dev.1
 ```
 
 ```dart
@@ -163,6 +163,8 @@ class CounterButtons extends StatelessWidget {
   }
 }
 ```
+
+Nothing has to be awaited. To wait for the state that follows, await `.settled`: `await context.fire(saved, id).settled;`.
 
 If the event is bound to an ancestor scope, the fire automatically routes there and broadcasts through the subtree — no extra wiring needed.
 

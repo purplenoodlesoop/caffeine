@@ -1,3 +1,10 @@
+## 6.0.0-dev.1
+
+Aligned with caffeine 6.0.0-dev.1. See its [CHANGELOG](../caffeine/CHANGELOG.md) for the underlying API changes.
+
+### Breaking
+- `context.fire` returns a `Firing`: ignore it, or `await context.fire(event, value).settled`.
+
 ## 5.0.0 — 2026-11-23
 
 Aligned with caffeine 5.0.0: every store handling one event reads the others as they were when it fired, whichever was created first. See its [CHANGELOG](../caffeine/CHANGELOG.md).

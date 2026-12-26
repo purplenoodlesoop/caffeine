@@ -12,9 +12,9 @@ final decrement = Event<void>();
 final reset = Event<void>();
 
 Store<CounterState> makeCounter() => Store<CounterState>.accum((ctx) {
-      ctx.on(increment, (_) async* { yield (count: ctx.current.count + 1); });
-      ctx.on(decrement, (_) async* { yield (count: ctx.current.count - 1); });
-      ctx.on(reset, (_) async* { yield (count: 0); });
+      ctx.on(increment).set((_) => (count: ctx.current.count + 1));
+      ctx.on(decrement).set((_) => (count: ctx.current.count - 1));
+      ctx.on(reset).set((_) => (count: 0));
       return (count: 0);
     });
 
@@ -23,7 +23,7 @@ typedef UserState = ({String firstName, String lastName});
 final setUser = Event<UserState>();
 
 Store<UserState> makeUserStore() => Store<UserState>.accum((ctx) {
-      ctx.on(setUser, (u) async* { yield u; });
+      ctx.on(setUser).set((u) => u);
       return (firstName: 'John', lastName: 'Doe');
     });
 
@@ -524,7 +524,7 @@ void main() {
       // fake uses its own event so child fires don't bleed into parent's real store
       final fakeInc = Event<void>();
       final fake = Store<CounterState>.accum((ctx) {
-        ctx.on(fakeInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(fakeInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
 
@@ -591,11 +591,11 @@ void main() {
       final sharedInc = Event<void>();
       final localInc = Event<void>();
       final shared = Store<CounterState>.accum((ctx) {
-        ctx.on(sharedInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(sharedInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
       final local = Store<CounterState>.accum((ctx) {
-        ctx.on(localInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(localInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
 
@@ -631,7 +631,7 @@ void main() {
       final localInc = Event<void>();
       final shared = makeCounter();
       final local = Store<CounterState>.accum((ctx) {
-        ctx.on(localInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(localInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
 
@@ -680,7 +680,7 @@ void main() {
       final localInc = Event<void>();
       final shared = makeCounter();
       final local = Store<CounterState>.accum((ctx) {
-        ctx.on(localInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(localInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
 
@@ -793,12 +793,12 @@ void main() {
       final done = Event<void>();
 
       final store = Store<String>.accum((ctx) {
-        ctx.on(start, (_) async* {
-          yield 'loading';
+        ctx.on(start).parallel((_) async* {
+          yield (_) => 'loading';
           await Future.delayed(const Duration(milliseconds: 10));
           ctx.fire(done, null);
         });
-        ctx.on(done, (_) async* { yield 'done'; });
+        ctx.on(done).set((_) => 'done');
         return 'idle';
       });
 
@@ -827,7 +827,7 @@ void main() {
       final doIncrement = Event<void>();
 
       final store = Store<int>.accum((ctx) {
-        ctx.on(doIncrement, (_) async* { yield ctx.current + 1; });
+        ctx.on(doIncrement).set((_) => ctx.current + 1);
         ctx.fire(doIncrement, null);
         return 0;
       });

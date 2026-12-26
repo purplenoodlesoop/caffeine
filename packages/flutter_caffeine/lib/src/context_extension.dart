@@ -41,8 +41,8 @@ extension CaffeineBuildContextX on BuildContext {
   }
 
   /// Fires [event] with [value] through the nearest [Caffeine] ancestor's scope.
-  /// The future completes once the resulting state has settled — see
+  /// Await [Firing.settled] to wait for the resulting state — see
   /// [Scope.fire].
-  Future<void> fire<T>(Event<T> event, T value) =>
+  Firing fire<T>(Event<T> event, T value) =>
       Caffeine.of(this).fire(event, value);
 }

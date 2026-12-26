@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'debug_name.dart';
 import 'override.dart';
 
 part 'event.dart';
@@ -57,21 +58,97 @@ extension StoreReadX<T> on Store<T> {
   T call(StateSource source) => source.read(this);
 }
 
-/// Concurrency strategy for a handler registered via [StoreState.on].
+/// What a handler does to its store: takes the state as it is when the change is
+/// applied and returns the next one.
 ///
-/// Each strategy controls what happens when the source fires (or a source
-/// store changes) while a previous invocation of its handler is still
-/// emitting states:
-///
-/// - [parallel] (default): every invocation runs concurrently; their `yield`s
-///   interleave in arrival order. Preserves caffeine ≤ 2 semantics.
-/// - [drop]: while an invocation is in flight, additional fires are dropped.
-///   Useful for "throttle until first completes".
-/// - [restart]: the prior invocation is cancelled and replaced. Useful for
-///   debounced async work like search queries.
-/// - [queue]: invocations are serialized; each waits for the previous to
-///   complete before starting. Useful for ordered side effects.
+/// ```dart
+/// yield (now) => now + 1;
+/// yield (_) => 0;
+/// ```
+typedef Edit<S> = S Function(S now);
+
+/// What happens when a source emits while an earlier invocation of the same
+/// handler is still running. Each has its method on [Reaction].
 enum Concurrency { parallel, drop, restart, queue }
+
+/// How a store of [S] answers a [Source] of [E]. Returned by [StoreState.on];
+/// every method registers one handler.
+///
+/// - [set] and [run] take plain functions. They finish at once, so there is
+///   nothing to overlap.
+/// - [parallel], [drop], [restart] and [queue] take `async*` functions that
+///   yield an [Edit] for every change of state, and differ in what happens when
+///   the source emits while an earlier invocation is still running.
+///
+/// An edit gets the state as it is when the edit is applied, and can't `await`.
+/// So a change that came in while the handler was waiting is never overwritten:
+///
+/// ```dart
+/// ctx.on(loaded).parallel((id) async* {
+///   yield (now) => {...now, id: 'loading'};
+///   final page = await fetch(id);
+///   yield (now) => {...now, id: page};
+/// });
+/// ```
+final class Reaction<S, E> {
+  const Reaction._(this._register);
+
+  final void Function(Stream<Edit<S>> Function(E) handler, Concurrency)
+      _register;
+
+  /// The state becomes what [next] returns. Return `ctx.current` to leave it as
+  /// it is.
+  void set(S Function(E value) next) => _register((value) async* {
+        yield (_) => next(value);
+      }, Concurrency.parallel);
+
+  /// Runs [action], which never changes the state of this store: firing other
+  /// events, or calling out.
+  ///
+  /// Don't pass an `async` function: nothing waits for it, and nothing stops it
+  /// when the scope is disposed. Use [parallel] or one of the others for that.
+  void run(void Function(E value) action) => _register((value) async* {
+        action(value);
+      }, Concurrency.parallel);
+
+  /// Every invocation runs concurrently; their edits interleave in the order
+  /// they are yielded.
+  void parallel(Stream<Edit<S>> Function(E value) handler) =>
+      _register(handler, Concurrency.parallel);
+
+  /// While an invocation is running, further emissions are dropped. For work
+  /// that must not be started twice.
+  void drop(Stream<Edit<S>> Function(E value) handler) =>
+      _register(handler, Concurrency.drop);
+
+  /// The invocation that is running is cancelled and replaced. For work where
+  /// only the latest counts, like a search query.
+  ///
+  /// Dart cancels an `async*` function at its next `yield`; what comes before
+  /// that still runs. To stop right after a wait, yield there:
+  ///
+  /// ```dart
+  /// ctx.on(searched).restart((query) async* {
+  ///   await Future<void>.delayed(const Duration(milliseconds: 300));
+  ///   yield (now) => now; // a replaced search ends here
+  ///   final found = await search(query);
+  ///   yield (_) => found;
+  /// });
+  /// ```
+  void restart(Stream<Edit<S>> Function(E value) handler) =>
+      _register(handler, Concurrency.restart);
+
+  /// Invocations take turns; each waits for the one before it to finish. For
+  /// side effects whose order matters.
+  void queue(Stream<Edit<S>> Function(E value) handler) =>
+      _register(handler, Concurrency.queue);
+}
+
+/// Makes a [Reaction] from what registers its handler (used by scope only).
+Reaction<S, E> reactionOf<S, E>(
+  void Function(Stream<Edit<S>> Function(E), Concurrency) register,
+) =>
+    Reaction._(register);
 
 /// Context exposed to a [Store.accum] body. Lets the body register handlers
 /// for any [Source] (an [Event] or another [Store]) and observe its own
@@ -80,32 +157,31 @@ abstract interface class StoreState<S> {
   /// The current value of this store.
   S get current;
 
-  /// Registers a handler that runs whenever [source] emits — either an
-  /// [Event] is fired or a source [Store]'s value changes. The handler
-  /// returns a [Stream] of new states; each emitted state replaces [current]
-  /// and triggers downstream propagation.
+  /// Reacts to [source]: an [Event] when it is fired, or another [Store] when
+  /// its value changes. The [Reaction] it returns takes the handler:
+  ///
+  /// ```dart
+  /// ctx
+  ///   ..on(reset).set((_) => 0)
+  ///   ..on(saved).run((id) => print(id))
+  ///   ..on(searched).restart((query) async* { ... });
+  /// ```
   ///
   /// Multiple handlers can be registered for the same source; all run on
   /// every emission.
-  ///
-  /// See [Concurrency] for behavior when the source emits while a prior
-  /// invocation is still running.
-  void on<E>(
-    Source<E> source,
-    Stream<S> Function(E) update, {
-    Concurrency concurrency = Concurrency.parallel,
-  });
+  @useResult
+  Reaction<S, E> on<E>(Source<E> source);
 
-  /// A per-store event that fires once when the scope owning this store is
-  /// disposed. Subscribe via [on] to clean up external resources:
+  /// Emits once, when the scope owning this store is disposed. React to it to
+  /// clean up external resources:
   ///
   /// ```dart
   /// final timer = Timer.periodic(...);
-  /// ctx.on(ctx.dispose, (_) async* { timer.cancel(); });
+  /// ctx.on(ctx.dispose).run((_) => timer.cancel());
   /// ```
   ///
-  /// Same primitive as any other event — no special callback API.
-  Event<void> get dispose;
+  /// A [Source] and not an [Event]: only the scope can fire it.
+  Source<void> get dispose;
 }
 
 /// Accum store context: combines [StoreState] (handler registration + the
@@ -128,15 +204,17 @@ typedef AccumStoreBody<T> = T Function(StoreAcc<T> source);
 ///   each downstream node at most once per propagation cycle.
 ///
 /// - [Store.accum] — event-driven stateful store. Its body runs once at scope
-///   init and registers handlers via `ctx.on(source, handler)`. State
+///   init and registers handlers via `ctx.on(source)`. State
 ///   transitions only happen in response to emissions.
 ///
 /// Stores have identity — two `Store` instances are equal only by reference.
-/// Don't construct a store inside a build/render function unless you mean to
+/// Declare them with `final`: the constructors are deliberately not `const`,
+/// since Dart makes equal constants the same object, and two stores with the
+/// same body would silently be one. Don't construct a store inside a build/render function unless you mean to
 /// create a new identity each time.
 ///
 /// Stores are also [Source]s: another accum store can react to value changes
-/// via `ctx.on(otherStore, handler)`. They are not [Event]s, though — there
+/// via `ctx.on(otherStore)`. They are not [Event]s, though — there
 /// is no extension that lets you call a store like `store(source, value)` to
 /// mutate it. The only way to change a store's value is from inside its own
 /// handlers.
@@ -147,19 +225,19 @@ abstract interface class Store<T> implements Source<T>, StoreOverride {
   /// [debugLabel] is included in error messages and diagnostics. [equals], if
   /// provided, replaces `==` for change detection — useful for collection
   /// types where structural equality is intended.
-  const factory Store.derive(
+  factory Store.derive(
     DerivedStoreBody<T> body, {
     String? debugLabel,
     bool Function(T, T)? equals,
   }) = _DerivedStore;
 
   /// Creates an accum store. [body] runs once at scope init; use the
-  /// [StoreAcc] context to register `on(source, handler)` clauses, fire
-  /// follow-on events, and (optionally) subscribe to `ctx.dispose`.
+  /// [StoreAcc] context to register `on(source)` handlers, fire
+  /// follow-on events, and (optionally) react to `ctx.dispose`.
   ///
   /// [debugLabel] is included in error messages. [equals], if provided,
   /// replaces `==` for change detection.
-  const factory Store.accum(
+  factory Store.accum(
     AccumStoreBody<T> body, {
     String? debugLabel,
     bool Function(T, T)? equals,
@@ -170,7 +248,9 @@ abstract interface class Store<T> implements Source<T>, StoreOverride {
   @internal
   void callTyped(void Function<T2>(Store<T2>) callback);
 
-  /// Diagnostic label, or `null` if none was provided.
+  /// Name used in diagnostics: the one given to the constructor, or in debug
+  /// mode on the Dart VM the name of the top-level or static variable that holds
+  /// the store.
   String? get debugLabel;
 }
 
@@ -199,12 +279,17 @@ extension StoreSelectX<T> on Store<T> {
 // ── Private implementations ───────────────────────────────────────────────────
 
 final class _DerivedStore<T> implements Store<T> {
-  const _DerivedStore(this.body, {this.debugLabel, this.equals});
+  _DerivedStore(this.body, {String? debugLabel, this.equals})
+      : _label = debugLabel,
+        _created = debugLabel == null ? creationTrace() : null;
+
+  final String? _label;
+  final StackTrace? _created;
 
   final DerivedStoreBody<T> body;
 
   @override
-  final String? debugLabel;
+  late final String? debugLabel = _label ?? variableNameIn(_created);
 
   final bool Function(T, T)? equals;
 
@@ -217,12 +302,17 @@ final class _DerivedStore<T> implements Store<T> {
 }
 
 final class _AccumStore<T> implements Store<T> {
-  const _AccumStore(this.body, {this.debugLabel, this.equals});
+  _AccumStore(this.body, {String? debugLabel, this.equals})
+      : _label = debugLabel,
+        _created = debugLabel == null ? creationTrace() : null;
+
+  final String? _label;
+  final StackTrace? _created;
 
   final AccumStoreBody<T> body;
 
   @override
-  final String? debugLabel;
+  late final String? debugLabel = _label ?? variableNameIn(_created);
 
   final bool Function(T, T)? equals;
 

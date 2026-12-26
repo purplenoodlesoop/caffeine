@@ -1,29 +1,21 @@
 import 'package:caffeine/caffeine.dart';
 
 // Events
-final increment = Event<void>(debugLabel: 'increment');
-final setBy = Event<int>(debugLabel: 'setBy');
-final resetAll = Event<void>(debugLabel: 'resetAll');
+final increment = Event<void>();
+final setBy = Event<int>();
+final resetAll = Event<void>();
 
 // Accum store: counter with three handlers.
-final counter = Store<int>.accum(
-  (ctx) {
-    ctx.on(increment, (_) async* {
-      yield ctx.current + 1;
-    });
-    ctx.on(setBy, (delta) async* {
-      yield ctx.current + delta;
-    });
-    ctx.on(resetAll, (_) async* {
-      yield 0;
-    });
-    return 0;
-  },
-  debugLabel: 'counter',
-);
+final counter = Store<int>.accum((ctx) {
+  ctx
+    ..on(increment).set((_) => ctx.current + 1)
+    ..on(setBy).set((delta) => ctx.current + delta)
+    ..on(resetAll).set((_) => 0);
+  return 0;
+});
 
 // Derived store: doubled view of counter. Recomputed automatically.
-final doubled = counter.select((c) => c * 2, debugLabel: 'doubled');
+final doubled = counter.select((c) => c * 2);
 
 Future<void> main() async {
   // resetAll is bound to the root scope — fires from anywhere broadcast here.

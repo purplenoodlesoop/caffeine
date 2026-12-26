@@ -12,9 +12,9 @@ final decrement = Event<void>();
 final reset = Event<void>();
 
 Store<CounterState> makeCounter() => Store<CounterState>.accum((ctx) {
-      ctx.on(increment, (_) async* { yield (count: ctx.current.count + 1); });
-      ctx.on(decrement, (_) async* { yield (count: ctx.current.count - 1); });
-      ctx.on(reset, (_) async* { yield (count: 0); });
+      ctx.on(increment).set((_) => (count: ctx.current.count + 1));
+      ctx.on(decrement).set((_) => (count: ctx.current.count - 1));
+      ctx.on(reset).set((_) => (count: 0));
       return (count: 0);
     });
 
@@ -24,7 +24,7 @@ Store<CounterState> makeCounter() => Store<CounterState>.accum((ctx) {
   final inc = Event<void>();
   return (
     store: Store<CounterState>.accum((ctx) {
-      ctx.on(inc, (_) async* { yield (count: ctx.current.count + 1); });
+      ctx.on(inc).set((_) => (count: ctx.current.count + 1));
       return (count: 0);
     }),
     inc: inc,
@@ -137,13 +137,11 @@ void main() {
       final done = Event<void>();
 
       final store = Store<List<String>>.accum((ctx) {
-        ctx.on(start, (_) async* {
+        ctx.on(start).parallel((_) async* {
           await Future.delayed(Duration.zero);
           done(ctx);
         });
-        ctx.on(done, (_) async* {
-          yield [...ctx.current, 'done'];
-        });
+        ctx.on(done).set((_) => [...ctx.current, 'done']);
         return <String>[];
       });
 
@@ -159,7 +157,7 @@ void main() {
       final init = Event<void>();
 
       final store = Store<int>.accum((ctx) {
-        ctx.on(init, (_) async* { yield ctx.current + 1; });
+        ctx.on(init).set((_) => ctx.current + 1);
         init(ctx);
         return 0;
       });
@@ -176,8 +174,8 @@ void main() {
       final add = Event<int>();
 
       final store = Store<int>.accum((ctx) {
-        ctx.on(add, (v) async* { yield ctx.current + v; });
-        ctx.on(go, (_) async* {
+        ctx.on(add).set((v) => ctx.current + v);
+        ctx.on(go).run((_) {
           add(ctx, 1);
           add(ctx, 2);
           add(ctx, 3);
@@ -198,12 +196,12 @@ void main() {
       final loaded = Event<void>();
 
       final store = Store<String>.accum((ctx) {
-        ctx.on(start, (_) async* {
-          yield 'loading';
+        ctx.on(start).parallel((_) async* {
+          yield (_) => 'loading';
           await Future.delayed(Duration.zero);
           loaded(ctx);
         });
-        ctx.on(loaded, (_) async* { yield 'done'; });
+        ctx.on(loaded).set((_) => 'done');
         return 'idle';
       });
 
@@ -226,14 +224,14 @@ void main() {
       final go = Event<void>();
 
       final log = Store<List<String>>.accum((ctx) {
-        ctx.on(logMsg, (msg) async* { yield [...ctx.current, msg]; });
+        ctx.on(logMsg).set((msg) => [...ctx.current, msg]);
         return <String>[];
       });
 
       final producer = Store<int>.accum((ctx) {
-        ctx.on(go, (_) async* {
+        ctx.on(go).parallel((_) async* {
           logMsg(ctx, 'produced');
-          yield ctx.current + 1;
+          yield (now) => now + 1;
         });
         return 0;
       });
@@ -341,7 +339,7 @@ void main() {
     test('leaf recomputes exactly once when two deps change together', () async {
       final setUser = Event<({String first, String last})>();
       final user = Store<({String first, String last})>.accum((ctx) {
-        ctx.on(setUser, (u) async* { yield u; });
+        ctx.on(setUser).set((u) => u);
         return (first: 'John', last: 'Doe');
       });
 
@@ -369,7 +367,7 @@ void main() {
     test('leaf does not emit when both deps recompute to same value', () async {
       final setUser = Event<({String firstName, String lastName})>();
       final user = Store<({String firstName, String lastName})>.accum((ctx) {
-        ctx.on(setUser, (u) async* { yield u; });
+        ctx.on(setUser).set((u) => u);
         return (firstName: 'A', lastName: 'B');
       });
 
@@ -399,7 +397,7 @@ void main() {
       final addValue = Event<int>();
 
       final store = Store<int>.accum((ctx) {
-        ctx.on(addValue, (v) async* { yield ctx.current + v; });
+        ctx.on(addValue).set((v) => ctx.current + v);
         controller.stream.listen((v) => addValue(ctx, v));
         return 0;
       });
@@ -423,9 +421,9 @@ void main() {
 
       late StreamSubscription externalSub;
       final store = Store<int>.accum((ctx) {
-        ctx.on(addValue, (v) async* {
+        ctx.on(addValue).parallel((v) async* {
           dispatchCount++;
-          yield ctx.current + v;
+          yield (now) => now + v;
         });
         externalSub = controller.stream.listen((v) => addValue(ctx, v));
         return 0;
@@ -556,11 +554,11 @@ void main() {
       final fakeInc = Event<void>();
 
       final real = Store<CounterState>.accum((ctx) {
-        ctx.on(realInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(realInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
       final fake = Store<CounterState>.accum((ctx) {
-        ctx.on(fakeInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(fakeInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
 
@@ -592,11 +590,11 @@ void main() {
       final sharedInc = Event<void>();
 
       final real = Store<CounterState>.accum((ctx) {
-        ctx.on(sharedInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(sharedInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
       final fake = Store<CounterState>.accum((ctx) {
-        ctx.on(sharedInc, (_) async* { yield (count: ctx.current.count + 1); });
+        ctx.on(sharedInc).set((_) => (count: ctx.current.count + 1));
         return (count: 0);
       });
 
@@ -668,11 +666,11 @@ void main() {
       final evA = Event<void>();
       final evB = Event<void>();
       final storeA = Store<int>.accum((ctx) {
-        ctx.on(evA, (_) async* { yield ctx.current + 1; });
+        ctx.on(evA).set((_) => ctx.current + 1);
         return 0;
       });
       final storeB = Store<int>.accum((ctx) {
-        ctx.on(evB, (_) async* { yield ctx.current + 1; });
+        ctx.on(evB).set((_) => ctx.current + 1);
         return 0;
       });
       final sum = Store<int>.derive((s) => storeA(s) + storeB(s));
@@ -697,13 +695,13 @@ void main() {
       final incB = Event<void>();
 
       final counterA = Store<int>.accum((ctx) {
-        ctx.on(incA, (_) async* { yield ctx.current + 1; });
-        ctx.on(globalReset, (_) async* { yield 0; });
+        ctx.on(incA).set((_) => ctx.current + 1);
+        ctx.on(globalReset).set((_) => 0);
         return 0;
       });
       final counterB = Store<int>.accum((ctx) {
-        ctx.on(incB, (_) async* { yield ctx.current + 1; });
-        ctx.on(globalReset, (_) async* { yield 0; });
+        ctx.on(incB).set((_) => ctx.current + 1);
+        ctx.on(globalReset).set((_) => 0);
         return 0;
       });
 
@@ -735,7 +733,7 @@ void main() {
       final globalReset = Event<void>();
 
       Store<int> makeResettableCounter() => Store<int>.accum((ctx) {
-        ctx.on(globalReset, (_) async* { yield 0; });
+        ctx.on(globalReset).set((_) => 0);
         return 5;
       });
 
@@ -765,7 +763,7 @@ void main() {
       final scopedReset = Event<void>();
 
       Store<int> makeResettableCounter() => Store<int>.accum((ctx) {
-        ctx.on(scopedReset, (_) async* { yield 0; });
+        ctx.on(scopedReset).set((_) => 0);
         return 5;
       });
 
@@ -793,7 +791,7 @@ void main() {
       final globalReset = Event<void>();
 
       Store<int> makeResettableCounter() => Store<int>.accum((ctx) {
-        ctx.on(globalReset, (_) async* { yield 0; });
+        ctx.on(globalReset).set((_) => 0);
         return 10;
       });
 
@@ -820,11 +818,11 @@ void main() {
     test('unbound event broadcasts from root, reaching all sibling scopes', () async {
       final localInc = Event<void>();
       final counterA = Store<int>.accum((ctx) {
-        ctx.on(localInc, (_) async* { yield ctx.current + 1; });
+        ctx.on(localInc).set((_) => ctx.current + 1);
         return 0;
       });
       final counterB = Store<int>.accum((ctx) {
-        ctx.on(localInc, (_) async* { yield ctx.current + 1; });
+        ctx.on(localInc).set((_) => ctx.current + 1);
         return 0;
       });
 
@@ -847,7 +845,7 @@ void main() {
       final globalReset = Event<void>();
 
       Store<int> makeResettableCounter() => Store<int>.accum((ctx) {
-        ctx.on(globalReset, (_) async* { yield 0; });
+        ctx.on(globalReset).set((_) => 0);
         return 5;
       });
 
@@ -879,7 +877,7 @@ void main() {
       final counter = makeCounter();
       final toggle = Event<bool>();
       final toggleStore = Store<bool>.accum((ctx) {
-        ctx.on(toggle, (v) async* { yield v; });
+        ctx.on(toggle).set((v) => v);
         return false;
       });
 

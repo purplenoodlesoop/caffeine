@@ -50,6 +50,16 @@ class _NodeEntry<S> {
     }
   }
 
+  // Changes of the value. The controller is made here, where [S] is the store's
+  // own type, so subscribing through a wider one (`Store<Object?>`) works.
+  Stream<S> get stream {
+    if (controller == null) {
+      controller = StreamController<S>.broadcast(sync: true);
+      notified = value;
+    }
+    return controller!.stream;
+  }
+
   void notify() {
     final c = controller;
     if (c == null || c.isClosed || node.valuesEqual(value, notified)) return;
@@ -75,12 +85,61 @@ class _Invocation {
   }
 }
 
-class _HandlerInfo {
-  _HandlerInfo(this.handler, this.concurrency);
-  final Function handler; // Stream<S> Function(E) erased
+// One handler of one store. Knows the store's type, so it can be dispatched from
+// the untyped event index.
+class _Handler<S> {
+  _Handler(this.entry, this.start, this.concurrency);
+
+  final _AccumEntry<S> entry;
+  final Stream<Edit<S>> Function(Object? value) start;
   final Concurrency concurrency;
   _Invocation? active;
   final List<({Completer<void> done, void Function() start})> queue = [];
+
+  // Starts (or drops, or queues) one invocation according to the concurrency
+  // strategy. The future completes when that invocation finishes.
+  Future<void> dispatch(Object? value, [_Moment? moment]) {
+    switch (concurrency) {
+      case Concurrency.parallel:
+        return _run(value, Completer(), moment);
+      case Concurrency.drop:
+        if (active != null) return Future.value();
+        return _run(value, Completer(), moment);
+      case Concurrency.restart:
+        active?.cancel();
+        active = null;
+        return _run(value, Completer(), moment);
+      case Concurrency.queue:
+        if (active == null) return _run(value, Completer(), moment);
+        final done = Completer<void>();
+        queue.add((done: done, start: () => _run(value, done)));
+        return done.future;
+    }
+  }
+
+  Future<void> _run(Object? value, Completer<void> done, [_Moment? moment]) {
+    final invocation = _Invocation(done);
+    invocation.sub = start(value).listen(
+      (edit) {
+        if (moment != null && moment.isOpen) {
+          moment.hold(entry, edit(entry.current));
+          return;
+        }
+        entry.heldBy?.release(entry);
+        entry.put(edit(entry.current));
+      },
+      onError: Zone.current.handleUncaughtError,
+      onDone: () {
+        entry.invocations.remove(invocation);
+        if (identical(active, invocation)) active = null;
+        invocation.complete();
+        if (queue.isNotEmpty) queue.removeAt(0).start();
+      },
+    );
+    if (concurrency != Concurrency.parallel) active = invocation;
+    entry.invocations.add(invocation);
+    return done.future;
+  }
 }
 
 // The moment one `fire` happens. Every handler it starts sees the other stores
@@ -158,10 +217,10 @@ class _AccumEntry<S> extends _NodeEntry<S> {
 
   // Every handler registered by this store's body; dispose completes their
   // queued invocations.
-  final List<_HandlerInfo> handlers = [];
+  final List<_Handler<S>> handlers = [];
 
   // Subscriptions opened when this store reacts to another store via
-  // `ctx.on(otherStore, ...)`. Cancelled on scope dispose.
+  // `ctx.on(otherStore)`. Cancelled on scope dispose.
   final List<StreamSubscription> storeSourceSubs = [];
 
   // Per-store synthetic dispose event. One instance per entry so each
@@ -198,59 +257,46 @@ class _RecordingDerivedSource<T> implements DerivedSource {
 // ── StoreAcc implementation ───────────────────────────────────────────────────
 
 class _StoreAccImpl<T> implements StoreAcc<T> {
-  _StoreAccImpl(this._scope, this._entry, this._store);
+  _StoreAccImpl(this._scope, this._entry);
 
   final _ScopeImpl _scope;
   final _AccumEntry<T> _entry;
-  final Store<T> _store;
 
   @override
   T get current => _entry.current;
 
   @override
-  Event<void> get dispose => _entry.disposeEvent;
+  Source<void> get dispose => _entry.disposeEvent;
 
   @override
-  void on<E>(
-    Source<E> source,
-    Stream<T> Function(E) update, {
-    Concurrency concurrency = Concurrency.parallel,
-  }) {
-    final info = _HandlerInfo(update, concurrency);
-    _entry.handlers.add(info);
+  Reaction<T, E> on<E>(Source<E> source) =>
+      reactionOf((handler, concurrency) {
+        final bound =
+            _Handler<T>(_entry, (value) => handler(value as E), concurrency);
+        _entry.handlers.add(bound);
 
-    switch (source) {
-      case Event<E>():
-        _scope._eventIndex.putIfAbsent(source, () => []).add(
-              _BoundHandler(_store, _entry, info),
-            );
-      case Store<E>():
-        // React to value changes on another store: subscribe to its stream and
-        // dispatch the handler with each new value. The owning scope of the
-        // source store may differ from `_scope`; `stream` resolves it.
-        final sub = _scope.stream(source).listen((value) {
-          _scope._dispatchHandler(_store, _entry, info, value);
-        });
-        _entry.storeSourceSubs.add(sub);
-    }
-  }
+        switch (source) {
+          case final AnyEvent event:
+            _scope._eventIndex
+                .putIfAbsent(event, () => [])
+                .add(bound);
+          case Store<E>():
+            // React to value changes on another store: subscribe to its stream
+            // and dispatch the handler with each new value. The owning scope of
+            // the source store may differ from `_scope`; `stream` resolves it.
+            final sub = _scope.stream(source).listen(bound.dispatch);
+            _entry.storeSourceSubs.add(sub);
+        }
+      });
 
   @override
-  Future<void> fire<V>(Event<V> event, V value) {
+  Firing fire<V>(Event<V> event, V value) {
     _entry.heldBy?.release(_entry);
     return _scope.fire(event, value);
   }
 
   @override
   V read<V>(Store<V> node) => _scope._evaluateTyped(node);
-}
-
-// Tracks one handler registration in the per-scope event index.
-class _BoundHandler {
-  _BoundHandler(this.store, this.entry, this.info);
-  final Store store;
-  final _AccumEntry entry;
-  final _HandlerInfo info;
 }
 
 // ── Scope interface ───────────────────────────────────────────────────────────
@@ -279,21 +325,21 @@ abstract interface class Scope implements EventSource, StateSource {
   /// Dispatches [event] with [value]. Routes to the scope that owns [event]
   /// (or root, if unbound) and broadcasts the event through that subtree.
   ///
-  /// Handlers start synchronously but apply their `yield`s asynchronously, so
-  /// state has not changed yet when this returns. The returned future
-  /// completes once every handler invocation this call started has finished
-  /// (or was dropped or cancelled) and its states have propagated to derived
-  /// stores and streams. Await it to read the settled state:
+  /// Handlers apply their changes asynchronously, so state has not changed yet
+  /// when this returns. [Firing.settled] completes once every handler invocation
+  /// this call started has finished (or was dropped or cancelled) and its states
+  /// have propagated to derived stores and streams. Await it to read the settled
+  /// state:
   ///
   /// ```dart
-  /// await increment(scope);
+  /// await increment(scope).settled;
   /// scope.read(counter); // updated
   /// ```
   ///
   /// Follow-up events fired by a handler are included only if that handler
   /// awaits them. Handler errors are reported to the zone, not the future.
   @override
-  Future<void> fire<T>(Event<T> event, T value);
+  Firing fire<T>(Event<T> event, T value);
 
   /// Subscribes to [event] dispatches reaching this scope. The handler runs
   /// synchronously when the event is fired, in addition to any store
@@ -317,7 +363,7 @@ abstract interface class Scope implements EventSource, StateSource {
   Iterable<Store> get debugBoundStores;
 
   /// Events explicitly bound to this scope (via overrides). Diagnostic only.
-  Iterable<Event> get debugBoundEvents;
+  Iterable<Source<Object?>> get debugBoundEvents;
 
   /// Child scopes forked from this scope. Diagnostic only.
   Iterable<Scope> get debugChildren;
@@ -334,7 +380,7 @@ class _ScopeImpl implements Scope {
         _bound.add(ref.to); // target store is owned by this scope
       } else if (ref is Store) {
         _bound.add(ref);
-      } else if (ref is Event) {
+      } else if (ref is AnyEvent) {
         _boundEvents.add(ref);
       }
     }
@@ -344,7 +390,7 @@ class _ScopeImpl implements Scope {
     for (final ref in overrides) {
       if (ref is MappingStoreOverride) {
         ref._apply(_overrides);
-      } else if (ref is Event) {
+      } else if (ref is AnyEvent) {
         _boundEvents.add(ref);
       }
     }
@@ -353,10 +399,10 @@ class _ScopeImpl implements Scope {
   final _ScopeImpl? _parent;
   final Map<Store, Store> _overrides = {};
   final Set<Store> _bound = {};
-  final Set<Event> _boundEvents = {};
+  final Set<AnyEvent> _boundEvents = {};
   final Map<Store, _NodeEntry> _entries = {};
-  final Map<Event, List<_BoundHandler>> _eventIndex = {};
-  final Map<Event, StreamController> _eventListenerControllers = {};
+  final Map<AnyEvent, List<_Handler>> _eventIndex = {};
+  final Map<AnyEvent, StreamController> _eventListenerControllers = {};
   final List<_ScopeImpl> _children = [];
   bool _disposed = false;
 
@@ -367,7 +413,7 @@ class _ScopeImpl implements Scope {
   Iterable<Store> get debugBoundStores => List.unmodifiable(_bound);
 
   @override
-  Iterable<Event> get debugBoundEvents => List.unmodifiable(_boundEvents);
+  Iterable<Source<Object?>> get debugBoundEvents => List.unmodifiable(_boundEvents);
 
   @override
   Iterable<Scope> get debugChildren => List.unmodifiable(_children);
@@ -482,7 +528,7 @@ class _ScopeImpl implements Scope {
       final entry = _AccumEntry<S>(store, this);
       _entries[store] = entry;
 
-      final ctx = _StoreAccImpl<S>(this, entry, store);
+      final ctx = _StoreAccImpl<S>(this, entry);
       final initialValue = store.accumBody(ctx);
       entry.value = initialValue;
       entry.valueInitialized = true;
@@ -543,7 +589,7 @@ class _ScopeImpl implements Scope {
     return _evaluateTyped(node);
   }
 
-  _ScopeImpl? _findEventOwner(Event event) {
+  _ScopeImpl? _findEventOwner(AnyEvent event) {
     if (_boundEvents.contains(event)) return this;
     return _parent?._findEventOwner(event);
   }
@@ -555,13 +601,8 @@ class _ScopeImpl implements Scope {
     _Moment? moment,
   ]) {
     if (_disposed) return;
-    final entries = _eventIndex[event];
-    if (entries != null) {
-      for (final bh in List.of(entries)) {
-        started.add(
-          _dispatchHandler(bh.store, bh.entry, bh.info, value, moment),
-        );
-      }
+    for (final handler in List.of(_eventIndex[event] ?? const <_Handler>[])) {
+      started.add(handler.dispatch(value, moment));
     }
     final controller = _eventListenerControllers[event];
     if (controller != null && !controller.isClosed) {
@@ -583,8 +624,12 @@ class _ScopeImpl implements Scope {
   }
 
   @override
-  Future<void> fire<T>(Event<T> event, T value) async {
+  Firing fire<T>(Event<T> event, T value) {
     _checkNotDisposed();
+    return Firing(_fire(event, value));
+  }
+
+  Future<void> _fire<T>(Event<T> event, T value) async {
     final started = <Future<void>>[];
     final moment = _Moment();
     (_findEventOwner(event) ?? _root)._broadcastFire(
@@ -611,73 +656,6 @@ class _ScopeImpl implements Scope {
       () => StreamController<T>.broadcast(sync: true),
     );
     return (controller.stream as Stream<T>).listen(handler);
-  }
-
-  // Starts (or drops, or queues) one handler invocation according to its
-  // concurrency strategy. The future completes when that invocation finishes.
-  Future<void> _dispatchHandler<S, E>(
-    Store<S> store,
-    _AccumEntry<S> entry,
-    _HandlerInfo info,
-    E value, [
-    _Moment? moment,
-  ]) {
-    final handler = info.handler as Stream<S> Function(E);
-    Future<void> start([Completer<void>? done, _Moment? within]) =>
-        _subscribeHandler(
-          entry,
-          info,
-          handler(value),
-          done ?? Completer(),
-          within,
-        );
-
-    switch (info.concurrency) {
-      case Concurrency.parallel:
-        return start(null, moment);
-      case Concurrency.drop:
-        if (info.active != null) return Future.value();
-        return start(null, moment);
-      case Concurrency.restart:
-        info.active?.cancel();
-        info.active = null;
-        return start(null, moment);
-      case Concurrency.queue:
-        if (info.active == null) return start(null, moment);
-        final done = Completer<void>();
-        info.queue.add((done: done, start: () => start(done)));
-        return done.future;
-    }
-  }
-
-  Future<void> _subscribeHandler<S>(
-    _AccumEntry<S> entry,
-    _HandlerInfo info,
-    Stream<S> stream,
-    Completer<void> done, [
-    _Moment? moment,
-  ]) {
-    final invocation = _Invocation(done);
-    invocation.sub = stream.listen(
-      (newState) {
-        if (moment != null && moment.isOpen) {
-          moment.hold(entry, newState);
-          return;
-        }
-        entry.heldBy?.release(entry);
-        entry.put(newState);
-      },
-      onError: Zone.current.handleUncaughtError,
-      onDone: () {
-        entry.invocations.remove(invocation);
-        if (identical(info.active, invocation)) info.active = null;
-        invocation.complete();
-        if (info.queue.isNotEmpty) info.queue.removeAt(0).start();
-      },
-    );
-    if (info.concurrency != Concurrency.parallel) info.active = invocation;
-    entry.invocations.add(invocation);
-    return done.future;
   }
 
   // Notifies streams of every changed accum store and of the derived stores
@@ -708,12 +686,7 @@ class _ScopeImpl implements Scope {
     _evaluateTyped(node);
     final effective = _resolveEffective(node);
     final owner = _ownerFor(effective);
-    final entry = owner._entries[effective]!;
-    if (entry.controller == null) {
-      entry.controller = StreamController<T>.broadcast(sync: true);
-      entry.notified = entry.value;
-    }
-    return (entry.controller as StreamController<T>).stream;
+    return owner._entries[effective]!.stream as Stream<T>;
   }
 
   @override
@@ -734,7 +707,7 @@ class _ScopeImpl implements Scope {
       child._disposeImpl(unregister: false);
     }
     // Fire each accum store's dispose event BEFORE clearing the index, so
-    // handlers registered via `ctx.on(ctx.dispose, ...)` are dispatched. The
+    // handlers registered via `ctx.on(ctx.dispose)` are dispatched. The
     // handler streams are async, so cleanup side effects (e.g. timer.cancel())
     // run as microtasks after this scope's teardown completes. That is fine:
     // they target external resources, not scope state.
@@ -752,11 +725,11 @@ class _ScopeImpl implements Scope {
         for (final invocation in entry.invocations) {
           invocation.cancel();
         }
-        for (final info in entry.handlers) {
-          for (final queued in info.queue) {
+        for (final handler in entry.handlers) {
+          for (final queued in handler.queue) {
             queued.done.complete();
           }
-          info.queue.clear();
+          handler.queue.clear();
         }
       }
       entry.controller?.close();

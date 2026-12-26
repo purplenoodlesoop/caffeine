@@ -2,18 +2,14 @@ import 'package:caffeine/caffeine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_caffeine/flutter_caffeine.dart';
 
-final increment = Event<void>(debugLabel: 'increment');
-final resetAll = Event<void>(debugLabel: 'resetAll');
+final increment = Event<void>();
+final resetAll = Event<void>();
 
 final counter = Store<int>.accum((ctx) {
-  ctx.on(increment, (_) async* {
-    yield ctx.current + 1;
-  });
-  ctx.on(resetAll, (_) async* {
-    yield 0;
-  });
+  ctx.on(increment).set((_) => ctx.current + 1);
+  ctx.on(resetAll).set((_) => 0);
   return 0;
-}, debugLabel: 'counter');
+});
 
 final doubled = counter.select((c) => c * 2);
 

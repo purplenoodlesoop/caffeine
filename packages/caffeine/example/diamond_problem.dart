@@ -5,7 +5,7 @@ typedef User = ({String firstName, String lastName});
 final setUser = Event<User>();
 
 final user = Store<User>.accum((ctx) {
-  ctx.on(setUser, (u) async* { yield u; });
+  ctx.on(setUser).set((u) => u);
   return (firstName: 'John', lastName: '');
 });
 
