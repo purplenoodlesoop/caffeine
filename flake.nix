@@ -28,6 +28,10 @@
         perSystem =
           { pkgs, ... }:
           {
+            imports = [
+              core-flake.nixosModules.tasks
+              ./nix/website.nix
+            ];
             flake.shell = [
               pkgs.dart
               pkgs.flutter
@@ -41,14 +45,13 @@
           pkgs = import nixpkgs { inherit system; };
           mkCheck = pkgs.callPackage ./nix/mk-check.nix { };
 
-          packageChecks =
-            {
-              caffeine = pkgs.callPackage ./nix/caffeine-check.nix { inherit mkCheck; };
-            }
-            # buildFlutterApplication has no macOS support upstream; gate accordingly.
-            // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
-              flutter-caffeine = pkgs.callPackage ./nix/flutter-caffeine-check.nix { inherit mkCheck; };
-            };
+          packageChecks = {
+            caffeine = pkgs.callPackage ./nix/caffeine-check.nix { inherit mkCheck; };
+          }
+          # buildFlutterApplication has no macOS support upstream; gate accordingly.
+          // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+            flutter-caffeine = pkgs.callPackage ./nix/flutter-caffeine-check.nix { inherit mkCheck; };
+          };
 
           ci-yaml-body = (pkgs.formats.yaml { }).generate "ci-body.yml" (import ./nix/ci.nix);
           ci-yaml = pkgs.runCommand "ci.yml" { } ''
@@ -93,6 +96,7 @@
           };
           checks = packageChecks // {
             inherit ci-up-to-date;
+            inherit (base.packages.${system}) website;
           };
         }
       );

@@ -1,0 +1,14 @@
+name: bar
+description: The demonstrations on caffeine's site, run by caffeine itself and compiled to JavaScript.
+publish_to: none
+
+environment:
+  sdk: ^3.11.1
+
+dependencies:
+  caffeine:
+    path: ../../packages/caffeine
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6
