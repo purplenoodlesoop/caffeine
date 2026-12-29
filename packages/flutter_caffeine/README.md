@@ -205,7 +205,7 @@ await tester.pumpWidget(
 
 `FeatureWidget` requires no modification — the override is fully transparent.
 
-To isolate a store to a single widget subtree (e.g., multiple independent counters on the same screen), fork a scope with the store bound:
+To isolate a store to a single widget subtree (e.g., multiple independent counters on the same screen), fork a scope with the store bound, and with it the events that are meant for it alone. An event that is bound nowhere reaches the stores of all scopes:
 
 ```dart
 class CounterFeature extends StatelessWidget {
@@ -213,7 +213,7 @@ class CounterFeature extends StatelessWidget {
   Widget build(BuildContext context) {
     return Caffeine(
       scopeFactory: (context) =>
-          Caffeine.of(context).fork(overrides: {counterStore}),
+          Caffeine.of(context).fork(overrides: {counterStore, increment}),
       child: Builder(
         builder: (context) {
           final count   = context.state(counterStore);

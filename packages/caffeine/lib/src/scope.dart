@@ -133,11 +133,22 @@ class _NodeEntry<S> {
   // Changes of the value. The controller is made here, where [S] is the store's
   // own type, so subscribing through a wider one (`Store<Object?>`) works.
   Stream<S> get stream {
-    if (controller == null) {
-      controller = StreamController<S>.broadcast(sync: true);
-      notified = value;
-    }
-    return controller!.stream;
+    return (controller ??= StreamController<S>.broadcast(
+      sync: true,
+      onListen: _heardAgain,
+    )).stream;
+  }
+
+  // Whether anybody listens now. The controller stays when the last one leaves.
+  bool get isHeard => controller?.hasListener ?? false;
+
+  // The first to listen, or the first after all had left, starts from the value
+  // as it is: what changed while nobody listened is not news. A derived value
+  // was not kept up to date meanwhile, and its dependencies are recorded anew.
+  void _heardAgain() {
+    if (scope._disposed) return;
+    if (stale) scope._freshEntryOf(node);
+    notified = value;
   }
 
   void notify() {
@@ -722,7 +733,7 @@ class _ScopeImpl implements Scope {
 
   // Notifies streams of every changed accum store and of the derived stores
   // downstream of them. Dependents were invalidated when the change happened;
-  // only observed ones (with a stream) are recomputed here, in topological
+  // only observed ones (with a listener) are recomputed here, in topological
   // order, so each recomputes at most once. Unobserved ones stay lazy.
   void _flushBatch() {
     _flushScheduled = false;
@@ -732,7 +743,7 @@ class _ScopeImpl implements Scope {
       if (source.scope._disposed) continue;
       source.notify();
       for (final entry in _topoSort(source.dependents)) {
-        if (entry.controller == null || entry.scope._disposed) continue;
+        if (!entry.isHeard || entry.scope._disposed) continue;
         // One store that throws must not cost the others their notification.
         try {
           if (entry.stale) entry.refresh();

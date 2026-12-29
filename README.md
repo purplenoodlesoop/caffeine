@@ -83,9 +83,10 @@ class CounterFeature extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Caffeine(
-      // Each CounterFeature gets its own isolated counterStore instance.
+      // Each CounterFeature gets a counterStore of its own, and an increment
+      // that reaches only that one.
       scopeFactory: (context) =>
-          Caffeine.of(context).fork(overrides: {counterStore}),
+          Caffeine.of(context).fork(overrides: {counterStore, increment}),
       child: Builder(
         builder: (context) {
           final count   = context.state(counterStore);

@@ -1,3 +1,9 @@
+## 6.0.2 — 2026-12-29
+
+### Fixed
+- A derived store is no longer recomputed for a stream whose last listener has left. One that listens again hears what changes from then on, compared with the value of that moment.
+- The READMEs' counters are independent as they say: their `increment` is bound with them. Bound nowhere, it reached all of them.
+
 ## 6.0.1 — 2026-12-27
 
 ### Fixed
