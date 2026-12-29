@@ -108,4 +108,4 @@ class CounterFeature extends StatelessWidget {
 
 ## License
 
-MIT — see [LICENSE](packages/caffeine/LICENSE)
+MIT — see [LICENSE](LICENSE)
