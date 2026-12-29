@@ -16,11 +16,7 @@
   filterSdk ? false,
 }:
 let
-  pubspecLockJson =
-    runCommand "${pname}-pubspec.lock.json" { nativeBuildInputs = [ yq-go ]; }
-      "yq -o=json . ${src}/pubspec.lock > $out";
-
-  fullLock = lib.importJSON pubspecLockJson;
+  fullLock = lib.importJSON ../pubspec.lock.json;
   pubspecLock =
     if filterSdk then
       fullLock
@@ -98,8 +94,8 @@ builder {
   # No runHook — dartInstallCacheHook would otherwise try `mkdir $pubcache`
   # over our touched file. We're bypassing the builder's install entirely.
   installPhase = ''
-    for o in $outputs; do
-      eval "touch \$$o"
+    for output in $(getAllOutputNames); do
+      touch "''${!output}"
     done
   '';
 }

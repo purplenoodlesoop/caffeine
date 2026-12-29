@@ -1,4 +1,9 @@
-{ pkgs, lib, ... }:
+{
+  task,
+  pkgs,
+  lib,
+  ...
+}:
 let
   inherit (lib.fileset) toSource unions;
 
@@ -105,18 +110,19 @@ let
   };
 in
 {
-  flake.packages.website = website;
+  inherit website;
 
-  tasks.website-dev = {
-    description = "Run the website's Vite dev server";
-    body = ''
-      cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)/website"
+  website-dev = task {
+    about = "Run the website's Vite dev server";
+    tools = [ nodejs ];
+    run = ''
+      cd website
       HOME="$(mktemp -d)"
       export HOME
       mkdir -p src/gen
       install -m 644 ${bar} src/gen/bar.js
-      ${nodejs}/bin/npm ci --no-fund --no-audit
-      ${nodejs}/bin/npm run dev
+      npm ci --no-fund --no-audit
+      npm run dev
     '';
   };
 }

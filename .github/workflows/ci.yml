@@ -1,57 +1,22 @@
-# AUTO-GENERATED from nix/ci.nix — DO NOT EDIT BY HAND.
-# Regenerate with: nix run .#sync-ci
-# Drift is caught by: nix build .#checks.<system>.ci-up-to-date
+# Written by `nix run .#generate` from the parts of the flake.
+name: ci
 
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push ends the run of a branch. Each commit of master has a run of its own, and waits for none.
 concurrency:
+  group: ci-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
-  group: ci-${{ github.ref }}
+
 jobs:
   check:
-    name: ${{ matrix.name }}
-    needs: matrix
-    permissions:
-      contents: read
-    runs-on: ${{ matrix.os }}
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Install Nix
-      uses: DeterminateSystems/nix-installer-action@v22
-      with:
-        determinate: false
-    - name: Magic Nix Cache
-      uses: DeterminateSystems/magic-nix-cache-action@v13
-    - name: Build check
-      run: nix build -L '.#${{ matrix.attr }}'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
-    timeout-minutes: 30
-  matrix:
-    name: matrix
-    outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Install Nix
-      uses: DeterminateSystems/nix-installer-action@v22
-      with:
-        determinate: false
-    - id: set-matrix
-      name: Generate matrix
-      run: 'set -Eeu
-
-        matrix="$(nix eval --json ''.#githubActions.matrix'')"
-
-        echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-
-        '
-name: ci
-'on':
-  pull_request: {}
-  push:
-    branches:
-    - master
-  workflow_dispatch: {}
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@7157be1b0a8612863855d2ef44423f3369aa03e2
+    with:
+      parts: '["checks"]'
