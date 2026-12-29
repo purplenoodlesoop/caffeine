@@ -17,6 +17,6 @@ concurrency:
 
 jobs:
   check:
-    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@7157be1b0a8612863855d2ef44423f3369aa03e2
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@618f006d44b996474aaac9da49b08c8dc2fd59f7
     with:
       parts: '["checks"]'
