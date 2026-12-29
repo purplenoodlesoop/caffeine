@@ -61,6 +61,7 @@ let
       (root + "/index.html")
       (root + "/.oxlintrc.json")
       (root + "/.oxfmtrc.json")
+      (root + "/public")
       (root + "/src")
       (root + "/plugins")
       (root + "/content")
