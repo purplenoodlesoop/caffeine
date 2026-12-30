@@ -170,8 +170,8 @@ export const Landing = () => {
             </h2>
             <p>
               Sell a bun, and the shelf lets go of it while the book looks up its price on that same
-              shelf. Every store that hears an event sees the others as they were when it fired, so
-              the book always finds the bun, whichever store was there first.
+              shelf. The stores that hear an event see each other as they were when it fired, so the
+              book always finds the bun, whichever of the two was there first.
             </p>
           </div>
           <Pastry />
@@ -180,8 +180,8 @@ export const Landing = () => {
             <div class={s.words2}>
               <p>
                 A store sees its own changes at once, and a handler that fires an event of its own
-                applies its change first. After its first <code>await</code>, a handler sees
-                everything live.
+                applies its change first, so handlers that have not started yet can see it. After
+                its first <code>await</code>, a handler sees everything live.
               </p>
               <p>
                 <a href="/docs/stores#one-event-several-stores">
