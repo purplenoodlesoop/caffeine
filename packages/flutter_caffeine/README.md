@@ -1,6 +1,6 @@
 # flutter_caffeine
 
-Flutter bindings for [caffeine](https://pub.dev/packages/caffeine). Attaches reactive scopes to the widget tree and exposes state reads and event dispatch directly on `BuildContext` — no `StreamBuilder`s, no `dispose` overrides, no wrapper widgets.
+Flutter bindings for [caffeine](https://pub.dev/packages/caffeine). The package attaches scopes to the widget tree so widgets can read state and fire events straight from `BuildContext`, without `StreamBuilder`s, `dispose` overrides or wrapper widgets.
 
 ---
 
@@ -36,11 +36,11 @@ import 'package:flutter_caffeine/flutter_caffeine.dart';
 
 ## The Caffeine Widget
 
-`Caffeine` creates a caffeine `Scope` and attaches it to a point in the element tree. The scope is created once (in `initState`) via the `scopeFactory` callback and disposed automatically when the element is removed from the tree.
+`Caffeine` attaches a caffeine `Scope` to a point in the element tree. It calls `scopeFactory` once, in `initState`, to create the scope, and disposes it when the element is removed from the tree.
 
 ### Root Scope Setup
 
-Place a `Caffeine` widget near the root of your app to create the root scope:
+Put a `Caffeine` widget near the root of your app to create the root scope:
 
 ```dart
 void main() {
@@ -79,7 +79,7 @@ Caffeine(
 )
 ```
 
-Typical scope structure in a Flutter app:
+A typical Flutter app nests scopes like this:
 
 ```
 Caffeine (root)        ─── global overrides, app lifetime
@@ -97,7 +97,7 @@ Caffeine (root)        ─── global overrides, app lifetime
 
 ### context.state() — Subscribe and Rebuild
 
-Call `context.state(store)` inside `build`. When `listen: true` (the default), the widget rebuilds automatically whenever the store's value changes:
+Call `context.state(store)` inside `build`. By default (`listen: true`), the widget rebuilds whenever the store's value changes:
 
 ```dart
 class CounterDisplay extends StatelessWidget {
@@ -109,7 +109,7 @@ class CounterDisplay extends StatelessWidget {
 }
 ```
 
-You can read multiple stores in a single `build`. Each call subscribes independently:
+You can read several stores in a single `build`, and each call subscribes independently:
 
 ```dart
 Widget build(BuildContext context) {
@@ -123,7 +123,7 @@ Widget build(BuildContext context) {
 }
 ```
 
-Subscriptions are deduplicated across rebuilds. They end when the widget is removed, or when it no longer reads the store. A widget moved to another place with a `GlobalKey` follows the scope it is under. No `dispose` overrides needed.
+Subscriptions are deduplicated across rebuilds and end when the widget is removed or stops reading the store, so you never need to override `dispose`. A widget moved elsewhere in the tree with a `GlobalKey` follows whichever scope it is under.
 
 ### context.select() — One Part of a Store
 
@@ -140,11 +140,11 @@ class Score extends StatelessWidget {
 }
 ```
 
-Parts are compared with `==`; pass `equals:` to compare them another way. The selector runs on every change of the store, so keep it cheap. For a part that doesn't depend on the widget, declare a store with `store.select(...)` at the top level instead: it is computed once for all its readers.
+Parts are compared with `==`; pass `equals:` to compare them another way. The selector runs on every change of the store, so keep it cheap. For a part that doesn't depend on the widget, declare a store with `store.select(...)` at the top level instead, so it is worked out once for all its readers.
 
 ### listen: false — One-Time Read
 
-Pass `listen: false` to read a value without subscribing. The widget will not rebuild when the value changes. Do this in `initState` too, where Flutter doesn't allow subscribing yet:
+Pass `listen: false` to read a value without subscribing, so the widget won't rebuild when the value changes. Use it in `initState` too, where Flutter doesn't allow subscribing yet:
 
 ```dart
 Widget build(BuildContext context) {
@@ -162,7 +162,7 @@ Widget build(BuildContext context) {
 
 ## Firing Events
 
-Call `context.fire(event, value)` to dispatch an event through the nearest `Caffeine` ancestor's scope:
+Call `context.fire(event, value)` to fire an event through the nearest `Caffeine` ancestor's scope:
 
 ```dart
 class CounterButtons extends StatelessWidget {
@@ -182,15 +182,15 @@ class CounterButtons extends StatelessWidget {
 }
 ```
 
-Nothing has to be awaited. To wait for the state that follows, await `.settled`: `await context.fire(saved, id).settled;`.
+You don't have to await the call; to wait for the state that follows, await `.settled`, as in `await context.fire(saved, id).settled;`.
 
-If the event is bound to an ancestor scope, the fire automatically routes there and broadcasts through the subtree — no extra wiring needed.
+If the event is bound to an ancestor scope, it routes there and broadcasts through that subtree with no extra wiring.
 
 ---
 
 ## Dependency Injection and Testing
 
-`originalStore.overrideWith(replacement)` creates a `MappingStoreOverride`, which replaces one store with another within a scope's subtree. Any `context.state(originalStore)` call inside transparently reads from the replacement:
+`originalStore.overrideWith(replacement)` creates a `MappingStoreOverride` that replaces one store with another within a scope's subtree, so any `context.state(originalStore)` call inside reads from the replacement:
 
 ```dart
 await tester.pumpWidget(
@@ -203,9 +203,9 @@ await tester.pumpWidget(
 );
 ```
 
-`FeatureWidget` requires no modification — the override is fully transparent.
+`FeatureWidget` needs no changes, because the override is transparent to it.
 
-To isolate a store to a single widget subtree (e.g., multiple independent counters on the same screen), fork a scope with the store bound, and with it the events that are meant for it alone. An event that is bound nowhere reaches the stores of all scopes:
+To isolate a store to a single widget subtree (for example, when you have several independent counters on the same screen), fork a scope and bind both the store and the events meant for it alone. An event that isn't bound to any scope reaches the stores of all scopes:
 
 ```dart
 class CounterFeature extends StatelessWidget {

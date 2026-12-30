@@ -36,7 +36,7 @@ final tray = Store<List<Bean>>.accum((ctx) {
 });
 ```
 
-`ctx.on(source)` takes an event, or another store so the handler runs when that store changes. The method after it says what kind of handler follows:
+`ctx.on(source)` takes an event, or another store whose changes you want to handle. The method after it says what kind of handler follows:
 
 | Method     | Handler              | For                                        |
 | ---------- | -------------------- | ------------------------------------------ |
@@ -66,7 +66,7 @@ final clock = Store<int>.accum((ctx) {
 
 ## One event, several stores
 
-An event is one moment. Every store that handles it sees the others as they were when it fired, whichever store was created first:
+An event is one moment. With one exception, every store that handles it sees the others as they were when it fired:
 
 ```dart
 final sold = Event<String>();
@@ -85,7 +85,9 @@ final book = Store<List<Pastry>>.accum((ctx) {
 });
 ```
 
-A store sees its own changes at once, through `ctx.current`. A handler that fires another event applies its change first, so that event's handlers see it. After its first `await`, a handler sees the live state.
+A store sees its own changes at once, through `ctx.current`. After its first `await`, a handler sees the live state, and so does a run that waited for its turn in `queue`.
+
+The exception is a handler that fires another event. It applies its change at once so the new event's handlers see it, which means any handler of the first event that has not started yet sees that change too. Which handlers have not started yet depends on the order in which the stores were created.
 
 ## Names
 

@@ -1,6 +1,6 @@
 # caffeine
 
-A reactive microstore library for Dart with managed side effects. Caffeine gives you predictable, composable state machines where every state transition is driven by a typed event, every side effect sits in an explicit handler, and reactivity propagates automatically through derived values — with no hidden mutations and no boilerplate.
+caffeine is a reactive microstore library for Dart with managed side effects. Every state transition is driven by a typed event or by a change in another store, every side effect sits in an explicit handler, and changes propagate automatically through derived stores with no hidden mutations.
 
 ---
 
@@ -85,7 +85,7 @@ scope.stream(counterStore).listen(print);  // prints on every change
 
 ### Event
 
-`Event<T>` is a globally declared signal carrying a value of type `T`. Events are plain Dart objects — define them once at the top level and fire them through any scope:
+`Event<T>` is a globally declared signal carrying a value of type `T`. Events are plain Dart objects, defined once at the top level and fired through any scope:
 
 ```dart
 final increment  = Event<void>();
@@ -97,7 +97,7 @@ Declare events and stores with `final`. In debug mode on the Dart VM they are na
 
 An event is invariant: an `Event<int>` is not an `Event<Object>`, which could be fired with a `String`. It is still a `Source<Object>`, since reacting to it is safe. Expose an event as a `Source<T>` to let others react to it but not fire it.
 
-`Event<T>` also implements `StoreOverride`, meaning events can be placed in scope `overrides` to control their routing. See [Event Binding](#event-binding--global-and-semi-global-events).
+`Event<T>` also implements `StoreOverride`, so an event can go into a scope's `overrides` to control its routing (see [Event Binding](#event-binding--global-and-semi-global-events)).
 
 The `EventSourceX` extension makes every `Event<T>` callable as a shorthand for `scope.fire(event, value)`:
 
@@ -106,13 +106,13 @@ increment(scope);         // preferred — same as scope.fire(increment, null)
 setName(scope, 'Alice');  // preferred — same as scope.fire(setName, 'Alice')
 ```
 
-Events with a nullable payload (`Event<String?>`) have no shorthand — fire them with `scope.fire(event, value)`. Dart treats `void` and `Object?` as the same type when picking an extension, so a nullable-payload shorthand would make every `Event<void>` call ambiguous.
+Events with a nullable payload (`Event<String?>`) have no shorthand, so fire them with `scope.fire(event, value)`. Dart treats `void` and `Object?` as the same type when picking an extension, so a nullable-payload shorthand would make every `Event<void>` call ambiguous.
 
 ---
 
 ### Store.accum — Stateful Stores
 
-`Store<T>.accum` is a stateful store. Its body runs once at initialization to register event handlers and return the initial state:
+`Store<T>.accum` is a stateful store. Its body runs once, when the store is created, to register event handlers and return the initial state:
 
 ```dart
 final counterStore = Store<int>.accum((ctx) {
@@ -124,12 +124,12 @@ final counterStore = Store<int>.accum((ctx) {
 });
 ```
 
-The `ctx` parameter is a `StoreAcc<T>` with five capabilities:
+The `ctx` parameter is a `StoreAcc<T>` with five members:
 
 | Member | Description |
 |---|---|
 | `T get current` | Current state value. |
-| `Reaction<T, E> on<E>(Source<E>)` | React to an event, or to changes of another store. The `Reaction` takes the handler: see [Handling Events](#handling-events). |
+| `Reaction<T, E> on<E>(Source<E>)` | React to an event, or to changes of another store. The `Reaction` takes the handler (see [Handling Events](#handling-events)). |
 | `Source<void> get dispose` | Emits once, when the scope that owns the store is disposed. |
 | `Firing fire<V>(Event<V>, V)` | Fire an event on any store from within a handler. |
 | `V read<V>(Store<V>)` | Read another store's current value. |
@@ -138,7 +138,7 @@ The `ctx` parameter is a `StoreAcc<T>` with five capabilities:
 
 ### Store.derive — Derived State
 
-`Store<T>.derive` computes a value from other stores. It re-evaluates automatically whenever its dependencies change:
+`Store<T>.derive` computes a value from other stores and recomputes automatically whenever its dependencies change:
 
 ```dart
 final doubledCount = Store<int>.derive(
@@ -150,14 +150,14 @@ final userGreeting = Store<String>.derive(
 );
 ```
 
-The `source` parameter is a `DerivedSource` inside `Store.derive` bodies (or a `StateSource` elsewhere — `DerivedSource extends StateSource`). The `StoreReadX` extension makes every `Store<T>` callable as a shorthand:
+The `source` parameter is a `DerivedSource` inside `Store.derive` bodies and a `StateSource` elsewhere (`DerivedSource extends StateSource`). The `StoreReadX` extension makes every `Store<T>` callable as a shorthand:
 
 ```dart
 source.read(counterStore)   // explicit
 counterStore(source)        // preferred shorthand via StoreReadX extension
 ```
 
-Inside a derive body, every read is tracked as a dependency. To read without tracking, call `source.read(node, listen: false)` explicitly — the shorthand has no `listen:` parameter (and `listen: false` outside a derive body is a compile error, not a runtime throw):
+Inside a derive body, every read is tracked as a dependency. To read without tracking, call `source.read(node, listen: false)` explicitly, since the shorthand has no `listen:` parameter. Outside a derive body, `listen: false` is a compile error, not a runtime throw; inside one it looks like this:
 
 ```dart
 final snapshot = Store<String>.derive((source) {
@@ -179,9 +179,9 @@ final scope = Scope();
 
 | Method | Description |
 |---|---|
-| `scope.read(store)` | Read the current value of a store. An unbound store is created on its first read. |
-| `scope.fire(event, value)` | Fire an event. Triggers all registered handlers in scope. Await `.settled` on the result to wait for the new state (see [Awaiting Events](#awaiting-events)). |
-| `scope.stream(store)` | Returns a `Stream<T>` that emits on every value change. |
+| `scope.read(store)` | Read the current value of a store. An unbound store is created on its first read, and misses every event fired before that. |
+| `scope.fire(event, value)` | Fire an event, triggering all registered handlers in scope. Await `.settled` on the result to wait for the new state (see [Awaiting Events](#awaiting-events)). |
+| `scope.stream(store)` | Return a `Stream<T>` that emits on every value change. |
 | `scope.fork({StoreOverrides overrides})` | Create a child scope (see [Scope Forking](#scope-lifecycle-and-forking)). |
 | `scope.dispose()` | Dispose the scope and all its children. |
 
@@ -191,13 +191,13 @@ final scope = Scope();
 
 `StoreOverrides` is `Set<StoreOverride>`. Three things implement `StoreOverride`:
 
-**`Store<T>` directly** — binds the store to this scope. An accum store is created with the scope and disposed with it:
+**`Store<T>`** binds the store directly to this scope. An accum store is created with the scope and disposed with it:
 
 ```dart
 scope.fork(overrides: {counterStore})
 ```
 
-**`MappingStoreOverride<T>`**, created with `from.overrideWith(to)` — redirects reads of one store to another within this scope and its descendants. The replacement must have the same value type as the original; a mismatch is a compile error:
+**`MappingStoreOverride<T>`**, created with `from.overrideWith(to)`, redirects reads of one store to another within this scope and its descendants. The replacement must have the same value type as the original; a mismatch is a compile error:
 
 ```dart
 scope.fork(overrides: {
@@ -205,7 +205,7 @@ scope.fork(overrides: {
 })
 ```
 
-**`Event<T>` directly** — binds the event to this scope for broadcast routing (see [Event Binding](#event-binding--global-and-semi-global-events)):
+**`Event<T>`** binds the event directly to this scope for broadcast routing (see [Event Binding](#event-binding--global-and-semi-global-events)):
 
 ```dart
 Scope(overrides: {globalSaveEvent})
@@ -228,6 +228,8 @@ Scope(overrides: {globalSaveEvent})
 | `restart` | `(e) async* { ... }` | only the latest counts |
 | `queue` | `(e) async* { ... }` | one after another, in order |
 
+A store handles only the events that are fired after it was created. One that nothing binds is created when it is first read, so it misses what was fired before. Name it in the `overrides` of a scope, and it is created with that scope and misses nothing (see [Scope Lifecycle and Forking](#scope-lifecycle-and-forking)).
+
 ```dart
 final counterStore = Store<int>.accum((ctx) {
   ctx
@@ -248,7 +250,7 @@ ctx.on(loadUser).restart((id) async* {
 });
 ```
 
-An edit gets the state at the moment it is applied, and can't `await`. So a change made while a handler was waiting is never overwritten:
+An edit gets the state at the moment it is applied and can't `await`, so a change made while a handler was waiting is never overwritten:
 
 ```dart
 ctx.on(loaded).parallel((id) async* {
@@ -283,7 +285,7 @@ for (final source in <Source<Object?>>[reading, windowFocused, workspace]) {
 
 ### Cross-Store Dispatch
 
-Use the event shorthand to dispatch events to other stores from within a handler:
+Use the event shorthand to fire events to other stores from within a handler:
 
 ```dart
 final authStore = Store<AuthState>.accum((ctx) {
@@ -319,7 +321,7 @@ final configStore = Store<Config>.accum((ctx) {
 
 ### Async Effects
 
-Handlers are `async*` generators — `await` is supported anywhere between yields:
+Async handlers are `async*` generators, and `await` works anywhere between yields:
 
 ```dart
 ctx.on(submit).drop((_) async* {
@@ -339,7 +341,7 @@ ctx.on(submit).drop((_) async* {
 
 ### One Event, Several Stores
 
-An event is one moment. Every store that handles it sees the other stores as they were when it fired, whichever store was created first:
+An event is one moment. Every store that handles it sees the other stores as they were when it fired, with one exception that is described below:
 
 ```dart
 final closed = Event<String>();
@@ -358,13 +360,15 @@ final archive = Store<List<String>>.accum((ctx) {
 });
 ```
 
-The first changes of the handlers one `fire` starts are held until all of them have started, then applied together. A store sees its own changes at once through `ctx.current`. A handler that fires an event of its own applies its change first, so the handlers of that event see it. After a handler's first `await` it sees the live state, the event included.
+The first changes of the handlers one `fire` starts are held until all of them have started, then applied together. A store sees its own changes at once through `ctx.current`. A handler that fires an event of its own applies its change first, so the handlers of that event see it. After a handler's first `await` it sees the live state, the event included. So does an invocation that waited in `queue`, when its turn comes.
+
+The exception is a handler that fires an event of its own. Its held change is applied at once, so a handler of the first event that has not started yet sees that change too. Which handlers have not started yet depends on the order in which the stores were created.
 
 ---
 
 ### Awaiting Events
 
-Handlers apply their changes asynchronously — so right after `fire` returns, state has not changed yet. `fire` (and the `event(scope)` shorthand) returns a `Firing`, whose `settled` is a `Future<void>` that completes once every handler invocation it started has finished and the resulting states have propagated to derived stores and streams:
+Handlers apply their changes asynchronously, so right after `fire` returns, state has not changed yet. `fire` (and the `event(scope)` shorthand) returns a `Firing`, whose `settled` is a `Future<void>` that completes once every handler invocation it started has finished and the resulting states have propagated to derived stores and streams:
 
 ```dart
 increment(scope);
@@ -387,9 +391,9 @@ Fire-and-forget is the default: a `Firing` isn't a `Future`, so no lint asks for
 
 ### Dependency Tracking
 
-When a `Store.derive` body reads a dependency via `dep(source)`, the runtime records `dep` as a dependency. From that point on, whenever `dep`'s value changes, the derived store is marked stale and recomputed on next read (or immediately if something is streaming it).
+When a `Store.derive` body reads another store through `dep(source)`, the runtime records `dep` as a dependency. From then on, whenever `dep`'s value changes, the derived store is marked stale and recomputed on the next read (or immediately if something is streaming it).
 
-Dependencies are recorded fresh on each evaluation, so conditional dependencies work correctly:
+Dependencies are recorded fresh each time the derived store is computed, so conditional dependencies work:
 
 ```dart
 final result = Store<String>.derive((source) {
@@ -403,7 +407,7 @@ final result = Store<String>.derive((source) {
 
 ### Update Compression — Diamond Problem
 
-When a shared dependency changes, all derived nodes that depend on it (directly or transitively) are recomputed in topological order — each **at most once**, regardless of how many upstream paths lead to it:
+When a shared dependency changes, every derived store that depends on it, directly or transitively, is recomputed in topological order and **at most once**, regardless of how many upstream paths lead to it:
 
 ```dart
 final user = Store<User>.accum(/* ... */);
@@ -417,13 +421,13 @@ final fullName = Store<String>.derive(
 );
 ```
 
-This "glitch-free" property means no intermediate inconsistent states are ever observed.
+Because of this "glitch-free" property, intermediate inconsistent states are never observed.
 
 ---
 
 ### Derived Stores and Scopes
 
-A derived store follows its reader: every scope sees the value made from the dependencies it sees itself, bound or replaced ones included, whichever scope reads first:
+A derived store follows its reader. Every scope sees the value computed from the dependencies it sees itself, bound or replaced ones included, whichever scope reads first:
 
 ```dart
 final doubledCount = Store<int>.derive((s) => counterStore(s) * 2);
@@ -470,7 +474,7 @@ final testScope = Scope(overrides: {
 // All reads of apiStore within testScope transparently return fakeApiStore.
 ```
 
-**Scope trees** propagate disposal downward. Disposing a parent disposes all children and their bound stores:
+**Scope trees** propagate disposal downward, so disposing a parent disposes all of its children and their bound stores:
 
 ```dart
 root.dispose(); // disposes child, grand, and all their stores.
@@ -480,9 +484,9 @@ root.dispose(); // disposes child, grand, and all their stores.
 
 ## Event Binding — Global and Semi-Global Events
 
-By default, `scope.fire(event, value)` broadcasts from the **root scope**, reaching every handler in the tree — consistent with how unbound stores are globally accessible. Binding an event to a scope narrows the broadcast to that scope's subtree.
+By default, `scope.fire(event, value)` broadcasts from the **root scope**, reaching every handler in the tree, just as unbound stores are globally accessible. Binding an event to a scope narrows the broadcast to that scope's subtree.
 
-**Binding to root** (explicit, equivalent to the default but documents intent):
+**Binding to root** is equivalent to the default, but makes the intent explicit:
 
 ```dart
 final resetAll = Event<void>();
@@ -495,14 +499,14 @@ final rightScope = root.fork(overrides: {counterStore});
 resetAll(root);  // broadcasts to all descendants
 ```
 
-**Firing from a descendant** routes to the owning scope and broadcasts:
+**Firing from a descendant** routes the event to the owning scope and broadcasts from there:
 
 ```dart
 final grandChild = leftScope.fork();
 resetAll(grandChild);  // routes to root, broadcasts to all descendants
 ```
 
-**Binding to an intermediate scope** makes the event semi-global — it broadcasts only within that scope's subtree:
+**Binding to an intermediate scope** makes the event semi-global, broadcasting only within that scope's subtree:
 
 ```dart
 final localReset = Event<void>();
@@ -512,6 +516,6 @@ final leftScope = root.fork(overrides: {counterStore, localReset});
 localReset(leftScope);  // rightScope is unaffected
 ```
 
-**Unbound events** broadcast from root, so all scopes in the tree receive them.
+**Unbound events** broadcast from the root scope, so all scopes in the tree receive them.
 
-For `Event<void>`, the call form takes no second argument — write `localReset(leftScope)` instead of `localReset(leftScope, null)`.
+For `Event<void>`, the call form takes no second argument, so write `localReset(leftScope)` instead of `localReset(leftScope, null)`.
