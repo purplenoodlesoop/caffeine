@@ -6,7 +6,7 @@ order: 8
 
 # Upgrading to 6
 
-Version 6 names what a handler does, and makes a change made during an `await` impossible to overwrite.
+Version 6 names what a handler does, and prevents a change made during an `await` from being overwritten.
 
 | 5                                                   | 6                                                   |
 | --------------------------------------------------- | --------------------------------------------------- |
@@ -26,8 +26,8 @@ The compiler finds all of these except the names, which can stay.
 ## What behaves differently
 
 - A store bound to a scope is created with the scope, not when it is first read. Its body runs inside `Scope(...)` or `fork(...)`, and an error in it comes out there.
-- A derived store gives each scope the value made from the stores that scope sees.
-- Firing in a disposed scope throws at once.
-- In Flutter, `context.state(store)` cannot be used in `initState`; pass `listen: false` there.
+- A derived store gives each scope the value worked out from the stores that scope sees.
+- Firing an event in a disposed scope throws at once.
+- In Flutter, `context.state(store)` cannot be used in `initState` without `listen: false`.
 
 The full list, with the reasons, is in the changelogs of [caffeine](https://github.com/purplenoodlesoop/caffeine/blob/master/packages/caffeine/CHANGELOG.md) and [flutter_caffeine](https://github.com/purplenoodlesoop/caffeine/blob/master/packages/flutter_caffeine/CHANGELOG.md).

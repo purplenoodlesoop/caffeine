@@ -1,6 +1,6 @@
 # caffeine
 
-A reactive microstore ecosystem for Dart and Flutter.
+A reactive microstore for Dart and Flutter.
 
 | Package | Description | Version |
 |---|---|---|
@@ -11,16 +11,11 @@ A reactive microstore ecosystem for Dart and Flutter.
 
 ## Overview
 
-Caffeine gives you predictable, composable state machines. Every state transition is driven by a typed event; every side effect sits in an explicit handler; derived values propagate automatically and efficiently.
+In caffeine, a store updates only when it handles a typed `Event<T>`, or when another store it listens to changes. Handlers are explicit, using `set` for a new state, `run` for side effects, and `parallel`, `drop`, `restart` or `queue` for async work.
 
-Key properties:
+Derived stores built with `Store.derive` are lazy, and their values are worked out automatically when their dependencies change. Because reactivity is glitch-free, diamond-shaped dependency graphs never work a value out unnecessarily.
 
-- **Event-driven state** — stores update only in response to typed `Event<T>` signals
-- **Explicit handlers** — `set` for a new state, `run` for side effects, and `parallel`, `drop`, `restart` or `queue` for async work
-- **Lazy derived state** — `Store.derive` recomputes automatically when dependencies change
-- **Glitch-free reactivity** — diamond-shaped dependency graphs never cause redundant recomputations
-- **Hierarchical scopes** — store lifetimes are tied to scope trees; forking a scope isolates store instances
-- **Event broadcasting** — binding an event to a scope makes `fire()` broadcast to all descendants (global and semi-global routing)
+Stores live in a tree of scopes, with each store's lifetime tied to its scope. Forking a scope isolates store instances, while binding an event to a scope makes `fire()` broadcast to all descendant scopes for global or semi-global routing.
 
 ---
 
@@ -28,29 +23,29 @@ Key properties:
 
 ### `caffeine`
 
-Pure Dart. No Flutter dependency. Use in any Dart project — CLI tools, backend services, or as the core of a Flutter app.
+caffeine is pure Dart with no Flutter dependency, so you can use it in any Dart project, from CLI tools and backend services to the core of a Flutter app.
 
-- `Event<T>` — typed event signal
-- `Store<T>.accum` — stateful store with event handlers
-- `Store<T>.derive` — lazy derived value with automatic dependency tracking
-- `Scope` — runtime: event dispatch, reactivity propagation, store lifecycle management
+- `Event<T>`: a typed event
+- `Store<T>.accum`: a stateful store with event handlers
+- `Store<T>.derive`: a lazy derived store with automatic dependency tracking
+- `Scope`: the runtime for event dispatch, reactive updates, and store lifetimes
 
 [Full documentation →](packages/caffeine/README.md)
 
 ### `flutter_caffeine`
 
-Flutter bindings that attach caffeine scopes to the widget tree with zero boilerplate:
+flutter_caffeine attaches caffeine scopes to Flutter's widget tree.
 
-- `Caffeine` widget — binds a `Scope` to a subtree, tied to the element's lifetime
-- `context.state(store)` — reads a store and subscribes to automatic rebuilds
-- `context.select(store, selector)` — rebuilds only when the selected part changes
-- `context.fire(event, value)` — dispatches an event through the nearest scope
+- `Caffeine` widget: attaches a `Scope` to a subtree, tied to the element's lifetime
+- `context.state(store)`: reads a store and subscribes to rebuilds
+- `context.select(store, selector)`: rebuilds only when the selected part of a store changes
+- `context.fire(event, value)`: fires an event through the nearest scope
 
 [Full documentation →](packages/flutter_caffeine/README.md)
 
 ---
 
-## Quick Example
+## Quick example
 
 ```dart
 // ── Stores ────────────────────────────────────────────────────────────────────
@@ -107,6 +102,6 @@ class CounterFeature extends StatelessWidget {
 
 ---
 
-## License
+## Licence
 
-MIT — see [LICENSE](LICENSE)
+MIT; see [LICENSE](LICENSE).

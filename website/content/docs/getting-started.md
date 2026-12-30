@@ -13,7 +13,7 @@ dart pub add caffeine
 flutter pub add caffeine flutter_caffeine
 ```
 
-There are three things to know. An **event** says that something happened. A **store** keeps a value and says how events change it. A **scope** is where both of them live.
+There are three things to know: an **event** says that something happened, a **store** keeps a value and says how events change it, and a **scope** is where both of them live.
 
 ```dart
 import 'package:caffeine/caffeine.dart';
@@ -33,7 +33,7 @@ final cups = Store<int>.accum((ctx) {
 final takings = Store<int>.derive((source) => cups(source) * 380);
 ```
 
-Events and stores are top-level `final` variables. They hold nothing: the values are in the scope.
+Events and stores are top-level `final` variables that hold nothing themselves; the values are in the scope.
 
 ```dart
 Future<void> main() async {
@@ -51,7 +51,7 @@ Future<void> main() async {
 }
 ```
 
-Nothing sets `cups` from outside. An event is fired, the store hears it, and what is made from the store follows.
+Nothing sets `cups` from outside. An event is fired, the store hears it, and any store derived from it follows.
 
 ## Why `overrides`?
 

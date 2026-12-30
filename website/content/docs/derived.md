@@ -6,7 +6,7 @@ order: 4
 
 # Derived stores
 
-A derived store is worked out from others. It names no dependencies: reading a store in its body makes it one.
+A derived store is worked out from other stores. It takes no list of dependencies, because reading a store in its body makes that store a dependency.
 
 ```dart
 final drinks = Store<int>.derive(
@@ -19,7 +19,7 @@ final total = Store<int>.derive(
 );
 ```
 
-For a part of one store, `select` says the same in fewer words:
+When you only need part of a single store, `select` says the same in fewer words:
 
 ```dart
 final count = prices.select((all) => all.length);
@@ -27,17 +27,17 @@ final count = prices.select((all) => all.length);
 
 ## Once per change
 
-`total` depends on `prices` along two paths. When `prices` changes, `drinks` and `service` are worked out first and `total` once after them. No half-updated value is ever seen.
+`total` depends on `prices` along two paths. When `prices` changes, `drinks` and `service` are worked out first, and `total` once after them, so no half-updated value is ever seen.
 
 ## Only when needed
 
-A change marks what depends on it as stale. A stale store is worked out when it is next read, or right after the change if something is streaming it.
+A change marks anything that depends on it as stale. A stale store is worked out when it is next read, or right after the change if something is streaming it.
 
-A read in between is safe: a derived store never pairs a new value of one source with an old value of another.
+A read in between is safe, because a derived store never pairs a new value of one source with an old value of another.
 
 ## Dependencies can change
 
-They are recorded on every run, so this one depends on one of the two at a time:
+Dependencies are recorded each time a derived store is worked out, so `board` depends on only one of `breakfast` and `lunch` at a time:
 
 ```dart
 final board = Store<String>.derive(
@@ -45,7 +45,7 @@ final board = Store<String>.derive(
 );
 ```
 
-To read without depending, say so:
+To read a store without depending on it, pass `listen: false`:
 
 ```dart
 final note = Store<String>.derive((source) {
@@ -57,4 +57,4 @@ final note = Store<String>.derive((source) {
 
 ## Equality
 
-Nothing downstream hears of a change to an equal value. Values are compared with `==`; pass `equals:` to compare them another way, for collections say.
+When the new value equals the old one, nothing downstream hears of a change. Values are compared with `==`, though you can pass `equals:` to compare them another way, such as for collections.

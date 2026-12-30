@@ -18,13 +18,13 @@ order(shop, Bean.kenya); // shop.fire(order, Bean.kenya)
 closing(shop); // shop.fire(closing, null)
 ```
 
-An event with a nullable payload, like `Event<String?>`, has no short form: write `shop.fire(event, value)`.
+An event with a nullable payload, like `Event<String?>`, has no short form, so write `shop.fire(event, value)`.
 
-An `Event<int>` is not an `Event<Object>`, because that could be fired with a `String`. It is a `Source<Object>`, because reacting to it is safe. Give others a `Source<T>` to let them react to an event but not fire it.
+An `Event<int>` is not an `Event<Object>`, because that could be fired with a `String`. It is a `Source<Object>`, though, since hearing it is safe. Give others a `Source<T>` when they should hear an event without being able to fire it.
 
 ## Stores that keep a value
 
-The body of `Store.accum` runs once. It says what the store reacts to and returns the first value:
+The body of `Store.accum` runs once. It says what the store handles and returns the first value:
 
 ```dart
 final tray = Store<List<Bean>>.accum((ctx) {
@@ -36,7 +36,7 @@ final tray = Store<List<Bean>>.accum((ctx) {
 });
 ```
 
-`ctx.on(source)` takes an event, or another store whose changes to react to. The method after it says what kind of handler follows:
+`ctx.on(source)` takes an event, or another store so the handler runs when that store changes. The method after it says what kind of handler follows:
 
 | Method     | Handler              | For                                        |
 | ---------- | -------------------- | ------------------------------------------ |
@@ -49,7 +49,7 @@ final tray = Store<List<Bean>>.accum((ctx) {
 
 The last four are on [a page of their own](/docs/overlap).
 
-Inside the body, `ctx` also reads other stores (`cups(ctx)`), fires events (`closing(ctx)`) and tells when the scope is disposed:
+Inside the body, `ctx` also reads other stores (`cups(ctx)`), fires events (`closing(ctx)`) and signals when the scope is disposed:
 
 ```dart
 final clock = Store<int>.accum((ctx) {
@@ -85,8 +85,8 @@ final book = Store<List<Pastry>>.accum((ctx) {
 });
 ```
 
-A store sees its own changes at once, through `ctx.current`. A handler that fires an event of its own applies its change first, so the handlers of that event see it. After its first `await`, a handler sees the live state.
+A store sees its own changes at once, through `ctx.current`. A handler that fires another event applies its change first, so that event's handlers see it. After its first `await`, a handler sees the live state.
 
 ## Names
 
-In debug mode on the Dart VM, events and stores are called what their variable is called, in errors and in `toString`. Pass `debugLabel` for another name, or for one that is also there in release and web builds.
+In debug mode on the Dart VM, events and stores take their variable's name in errors and in `toString`. Pass `debugLabel` for a different name, or for one that also appears in release and web builds.
