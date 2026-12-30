@@ -36,7 +36,7 @@ final tray = Store<List<Bean>>.accum((ctx) {
 });
 ```
 
-`ctx.on(source)` takes an event, or another store so the handler runs when that store changes. The method after it says what kind of handler follows:
+`ctx.on(source)` takes an event, or another store whose changes you want to handle. The method after it says what kind of handler follows:
 
 | Method     | Handler              | For                                        |
 | ---------- | -------------------- | ------------------------------------------ |

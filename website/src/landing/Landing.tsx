@@ -170,8 +170,8 @@ export const Landing = () => {
             </h2>
             <p>
               Sell a bun, and the shelf lets go of it while the book looks up its price on that same
-              shelf. The stores that hear an event see each other as they were when it fired, so the
-              book always finds the bun, whichever of the two was there first.
+              shelf. The book still finds the bun, whichever of the two stores was created first,
+              because each sees the other as it was when the event fired.
             </p>
           </div>
           <Pastry />

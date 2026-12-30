@@ -48,7 +48,7 @@ test('every order is ground', () async {
 
 ## Widgets
 
-The same override works around a widget, and the widget needs no changes:
+You can do the same around a widget without changing it:
 
 ```dart
 await tester.pumpWidget(

@@ -303,7 +303,7 @@ final authStore = Store<AuthState>.accum((ctx) {
 
 ### Initial Effects
 
-Fire events during store initialisation to trigger startup work:
+Fire events during store initialization to trigger startup work:
 
 ```dart
 final configStore = Store<Config>.accum((ctx) {
