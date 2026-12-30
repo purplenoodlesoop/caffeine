@@ -8,12 +8,12 @@ order: 3
 
 A handler that waits is an `async*` function. The next event may arrive before it is done, and the method you register it with says what happens then.
 
-| Method     | While an earlier run is going | Good for                         |
-| ---------- | ----------------------------- | -------------------------------- |
-| `parallel` | both run                      | independent work                 |
-| `drop`     | the new event is ignored      | what must not start twice        |
-| `restart`  | the earlier run is cancelled  | searches: only the latest counts |
-| `queue`    | the new one waits its turn    | work whose order matters         |
+| Method     | While an earlier run is going | Good for                               |
+| ---------- | ----------------------------- | -------------------------------------- |
+| `parallel` | both run                      | independent work                       |
+| `drop`     | the new event is ignored      | what must not start twice              |
+| `restart`  | the earlier run is cancelled  | searches, where only the latest counts |
+| `queue`    | the new one waits its turn    | work whose order matters               |
 
 ```dart
 final coffee = Store<Cup?>.accum((ctx) {
@@ -27,7 +27,7 @@ final coffee = Store<Cup?>.accum((ctx) {
 
 ## Yield a change, not a state
 
-Each `yield` hands over a function from the state as it is now to the next one. What changed while the handler was waiting is kept:
+Each `yield` hands over a function from the state as it is now to the next one, so anything that changed while the handler was waiting is kept:
 
 ```dart
 final tray = Store<List<Cup>>.accum((ctx) {
@@ -39,9 +39,9 @@ final tray = Store<List<Cup>>.accum((ctx) {
 });
 ```
 
-Use `now` there, not a `ctx.current` read before an `await`: that one is as old as the wait. An `await` inside the change does not compile.
+Use `now` there rather than reading `ctx.current` before an `await`, since that value is as old as the wait. An `await` inside the change does not compile.
 
-Every `yield` is a change of its own, so a handler can say how far it is:
+Every `yield` is a change of its own, so a handler can say how far along it is:
 
 ```dart
 ctx.on(order).drop((bean) async* {
@@ -57,7 +57,7 @@ ctx.on(order).drop((bean) async* {
 
 ## What cancelling stops
 
-`restart`, and disposing the scope, cancel a handler. Dart ends an `async*` function only at its next `yield`, so what comes before that still runs. To stop right after a wait, yield there:
+Both `restart` and disposing the scope cancel a run. Dart ends an `async*` function only at its next `yield`, so what comes before that still runs. To stop right after a wait, yield there:
 
 ```dart
 ctx.on(searched).restart((query) async* {
@@ -70,7 +70,7 @@ ctx.on(searched).restart((query) async* {
 
 ## Waiting for the result
 
-Handlers apply their changes asynchronously, so right after an event is fired nothing has changed yet. Firing gives back a `Firing`, which you can ignore. To wait, await its `settled`:
+Handlers apply their changes asynchronously, so right after an event is fired nothing has changed yet. Firing an event returns a `Firing`, which you can ignore. To wait, await its `settled`:
 
 ```dart
 order(shop, Bean.kenya);
@@ -81,7 +81,7 @@ shop.read(cups); // the new one; streams have emitted too
 ```
 
 - A run that `drop` ignored, or that `restart` or a disposed scope cancelled, counts as finished.
-- An event fired by a handler is waited for only if the handler does so itself: `await closing(ctx).settled;`
+- An event fired by a handler is waited for only if the handler awaits it itself: `await closing(ctx).settled;`
 - An error in a handler goes to the zone, not to this future.
 
 `await order(shop, Bean.kenya)` without `.settled` does not compile, and no lint asks for `unawaited`.

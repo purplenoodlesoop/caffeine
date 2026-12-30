@@ -6,7 +6,7 @@ order: 7
 
 # Testing
 
-Stores need no Flutter and no mocks. Make a scope, fire events, read what came of it:
+You can test stores without Flutter or mocks. Make a scope, fire events, and read what came of it:
 
 ```dart
 test('closing time empties the cups', () async {
@@ -20,7 +20,7 @@ test('closing time empties the cups', () async {
 });
 ```
 
-`settled` completes when the handlers are done and everything made from the state has followed. There is no need to pump microtasks or to wait a while.
+`settled` completes when the handlers are done and everything made from the state has caught up, so there is no need to pump microtasks or wait a while.
 
 ## Stand-ins
 
@@ -48,7 +48,7 @@ test('every order is ground', () async {
 
 ## Widgets
 
-The same works around a widget, which needs no change for it:
+The same override works around a widget, and the widget needs no changes:
 
 ```dart
 await tester.pumpWidget(

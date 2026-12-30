@@ -31,7 +31,7 @@ class Counter extends StatelessWidget {
 }
 ```
 
-`scopeFactory` runs once. When the `Caffeine` widget leaves the tree, its scope is disposed.
+`scopeFactory` runs once, and the scope is disposed when the `Caffeine` widget leaves the tree.
 
 ## Reading
 
@@ -55,9 +55,9 @@ class TableCups extends StatelessWidget {
 }
 ```
 
-The picking function runs on every change of the store, so keep it cheap. For a part that does not depend on the widget, declare a store with `store.select(...)` at the top level; it is worked out once for all who read it.
+The picking function runs every time the store changes, so keep it cheap. For a part that does not depend on the widget, declare a store with `store.select(...)` at the top level instead; it is worked out once for every reader.
 
-Subscriptions end when the widget is removed, or when it no longer reads the store. There is nothing to dispose.
+Subscriptions end when the widget is removed or no longer reads the store. There is nothing to dispose.
 
 ## A scope for a screen
 
@@ -71,11 +71,11 @@ Caffeine(
 )
 ```
 
-The widget that creates the scope cannot read from it, since it sits above it. Its children can.
+The widget that creates the scope sits above it and cannot read from it. Its children can.
 
 ## Firing
 
-`context.fire(event, value)` and `event(Caffeine.of(context), value)` do the same. Nothing has to be awaited. To wait for what follows:
+`context.fire(event, value)` and `event(Caffeine.of(context), value)` do the same thing. Nothing has to be awaited, though you can wait for what follows with `.settled`:
 
 ```dart
 await context.fire(order, Bean.kenya).settled;

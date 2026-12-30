@@ -54,7 +54,7 @@ const refusals = [
   {
     code: "await order(shop, Bean.kenya);",
     said: "The 'await' expression can't be used for an expression with an extension type that is not a subtype of 'Future'.",
-    instead: "Ignore what fire gives back, or say what you wait for: .settled.",
+    instead: "Ignore what firing gives back, or say what to wait for: .settled.",
   },
   {
     code: "yield (now) => [...now, await brew(bean)];",
@@ -179,8 +179,8 @@ export const Landing = () => {
             <Code html={pastryCode} />
             <div class={s.words2}>
               <p>
-                A store sees its own changes at once. A handler that fires an event of its own
-                applies its change first. After its first <code>await</code> a handler sees
+                A store sees its own changes at once, and a handler that fires an event of its own
+                applies its change first. After its first <code>await</code>, a handler sees
                 everything live.
               </p>
               <p>
@@ -201,7 +201,7 @@ export const Landing = () => {
             </h2>
             <p>
               Fork a scope and bind a store to it, and that part of the app has a store of its own.
-              An event bound there stays there. One bound to the shop reaches every table.
+              An event bound there stays there, while one bound to the shop reaches every table.
             </p>
             <p>Press a table to refill it.</p>
           </div>
@@ -217,8 +217,8 @@ export const Landing = () => {
               Nothing gets poured over
             </h2>
             <p>
-              A handler that waits does not yield a new state. It yields a change to whatever the
-              state is by then. Two cups that finish out of turn both end up on the tray.
+              A handler that waits yields a change to whatever the state is by then, rather than a
+              new state, so two cups that finish out of turn both end up on the tray.
             </p>
           </div>
           <Code html={editsCode} />
@@ -252,13 +252,13 @@ export const Landing = () => {
               To go, with Flutter
             </h2>
             <p>
-              <code>context.state</code> reads a store and rebuilds the widget when it changes.{" "}
-              <code>context.select</code> does so only when the part you pick changes.{" "}
-              <code>context.fire</code> sends the order. Subscriptions end with the widget.
+              <code>context.state</code> reads a store and rebuilds the widget when it changes,
+              while <code>context.select</code> does so only when the part you pick changes;
+              subscriptions end with the widget. <code>context.fire</code> sends the order.
             </p>
             <pre class={s.install}>flutter pub add caffeine flutter_caffeine</pre>
             <p>
-              No Flutter? <code>dart pub add caffeine</code> is all of it, for a server or a
+              Without Flutter, <code>dart pub add caffeine</code> is all you need for a server or a
               command-line tool.
             </p>
             <a class={s.start} href="/docs/getting-started">
